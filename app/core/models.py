@@ -2026,6 +2026,31 @@ class RepoDiagram(Base):
     started_at = Column(DateTime(timezone=True))
 
 
+class CommitterMonth(Base):
+    """Who wrote commits in one repository in one month.
+
+    From the scanner, which reads it off the clone: every branch, the month a
+    commit landed in UTC, and its author.  One row per repository and month,
+    with the people as a JSON list of [email, name, commits], so counting
+    unique people across repositories happens in Python.  A database DISTINCT
+    would fold addresses the collation calls equal.
+
+    A scan replaces only the months it read, so months older than its window
+    stay and the history grows past a year.
+    """
+
+    __tablename__ = "committer_months"
+
+    id = Column(Integer, primary_key=True)
+    repository = Column(String(320), nullable=False, index=True)
+    organization = Column(String(255), default="")
+    # YYYY-MM, UTC.
+    month = Column(String(7), nullable=False, index=True)
+    authors = Column(LONG_JSON, default="")
+    commits = Column(Integer, default=0)
+    read_at = Column(DateTime(timezone=True))
+
+
 class RepoAssessment(Base):
     """A written security assessment of one repository branch, asked for from
     a finding.

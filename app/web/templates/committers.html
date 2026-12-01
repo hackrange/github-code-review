@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}Committers &middot; Git Code Review{% endblock %}
+{% block content %}
+{# Unique people writing code.  Everything here is worked out on the server
+   from the committer_months table, so the page needs no script. #}
+{% set f = found %}
+<div class="page-head">
+  <div><h1>Committers</h1>
+    <div class="faint small">How many different people wrote commits, each month and across
+      the period.  Code security tools are usually licensed on one of these two numbers, and
+      the average month is often far below the year.</div></div>
+  <div class="page-actions">
+    <a class="btn sm" href="{{ base }}/committers/export?what=monthly&amp;{{ query }}">Monthly CSV</a>
+    <a class="btn sm" href="{{ base }}/committers/export?what=people&amp;{{ query }}">People CSV</a>
+  </div>
+</div>
+
+<div class="card filters">
+  <form method="get" action="{{ base }}/committers" class="filter-row">
+    <label>Period
+      <select name="period">
+        {% for value, text in periods %}
+        <option value="{{ value }}" {{ 'selected' if value == f.period }}>{{ text }}</option>
+        {% endfor %}
+      </select></label>
+    <label>Organization
+      <select name="org">
+        <option value="">All organizations</option>
+        {% for o in org_choices %}
+        <option value="{{ o }}" {{ 'selected' if o == f.organization }}>{{ o }}</option>
+        {% endfor %}
+      </select></label>
+    <button class="btn" type="submit">Show</button>
+  </form>
+</div>
+
+<div class="stats">
+  <div class="stat">
+    <div class="n">{{ '%.1f' | format(f.average) }}</div>
+    <div class="l">Average unique per month</div>
+    <div class="l faint" style="font-size:.72rem">over {{ f.whole_months }} whole month{{ '' if f.whole_months == 1 else 's' }}</div>
+  </div>
+  <div class="stat">
+    <div class="n">{{ f.unique | thousands }}</div>
+    <div class="l">Unique across the period</div>
+    <div class="l faint" style="font-size:.72rem">{{ f.label }}</div>
+  </div>
+  <div class="stat">
+    <div class="n">{{ f.peak.unique | thousands if f.peak else '-' }}</div>
+    <div class="l">Busiest month</div>
+    <div class="l faint" style="font-size:.72rem">{{ f.peak.label if f.peak else 'no data' }}</div>
+  </div>
+  <div class="stat">
+    <div class="n">{{ f.low.unique | thousands if f.low else '-' }}</div>
+    <div class="l">Quietest month</div>
+    <div class="l faint" style="font-size:.72rem">{{ f.low.label if f.low else 'no data' }}</div>
+  </div>
+</div>
+
+{% set c = f.coverage %}
+{% if c.unread or c.old %}
+<div class="card"><div class="card-body small">
+  {% if c.unread %}<strong>{{ c.unread }} of {{ c.repositories }} repositor{{ 'ies have' if c.unread != 1 else 'y has' }}
+  no committer data yet.</strong>  It is read on every scan, so they come in with their next one.{% endif %}
+  {% if c.old %}{{ c.old }} {{ 'were' if c.old != 1 else 'was' }} last read more than 35 days ago, so
+  recent months may be low for {{ 'them' if c.old != 1 else 'it' }}.{% endif %}
+</div></div>
+{% endif %}
+
+<div class="card">
+  <div class="card-head">Unique committers per month</div>
+  {% if chart.empty %}
+  <div class="card-body faint small">No commits are recorded for this period yet.  Committer data
+    is read from each repository when it is scanned.</div>
+  {% else %}
+  <div class="chart-wrap">
+    <svg class="chart" viewBox="0 0 {{ chart.width }} {{ chart.height }}"
+         role="img" aria-label="Unique committers per month, {{ f.label }}">
+      {% for line in chart.grid %}
+      <line class="grid" x1="{{ chart.pad_left }}" y1="{{ line.y }}" x2="{{ chart.width - 12 }}" y2="{{ line.y }}"/>
+      <text class="axis" x="{{ chart.pad_left - 8 }}" y="{{ line.y + 4 }}" text-anchor="end">{{ line.value | thousands }}</text>
+      {% endfor %}
+      {% for b in chart.bars %}
+      {% if b.h > 0 %}
+      <rect class="usage-bar{{ ' partial' if b.row.partial }}" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2">
+        <title>{{ b.row.label }}: {{ b.row.unique | thousands }} unique, {{ b.row.new | thousands }} new, {{ b.row.commits | thousands }} commits in {{ b.row.repos | thousands }} repositor{{ 'y' if b.row.repos == 1 else 'ies' }}{% if b.row.partial %} (month in progress){% endif %}</title>
+      </rect>
+      {% endif %}
+      <text class="axis" x="{{ b.cx }}" y="{{ chart.label_y }}" text-anchor="middle">{{ b.row.label[:3] }}</text>
+      {% endfor %}
+      {% if chart.avg_y is not none %}
+      <line class="avg-line" x1="{{ chart.pad_left }}" y1="{{ chart.avg_y }}" x2="{{ chart.width - 12 }}" y2="{{ chart.avg_y }}"/>
+      {% endif %}
+    </svg>
+  </div>
+  <div class="legend">
+    <span class="key"><span class="swatch usage-key"></span>Unique committers</span>
+    <span class="key"><span class="swatch avg-key"></span>Average month ({{ '%.1f' | format(f.average) }})</span>
+    {% if f.monthly and f.monthly[-1].partial %}<span class="key"><span class="swatch usage-key partial"></span>Month in progress, not averaged</span>{% endif %}
+  </div>
+  {% endif %}
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Month</th><th class="num">Unique</th><th class="num">New this period</th>
+      <th class="num">Commits</th><th class="num">Repositories</th></tr></thead>
+    <tbody>
+    {% for r in f.monthly %}
+    <tr><td>{{ r.label }}{% if r.partial %} <span class="faint small">(in progress)</span>{% endif %}</td>
+      <td class="num">{{ r.unique | thousands }}</td><td class="num">{{ r.new | thousands }}</td>
+      <td class="num">{{ r.commits | thousands }}</td><td class="num">{{ r.repos | thousands }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+{% if f.organizations | length > 1 %}
+<div class="card">
+  <div class="card-head">By organization</div>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Organization</th><th class="num">Average per month</th>
+      <th class="num">Busiest month</th><th class="num">Unique across the period</th></tr></thead>
+    <tbody>
+    {% for o in f.organizations %}
+    <tr><td>{{ o.organization }}</td><td class="num">{{ '%.1f' | format(o.average) }}</td>
+      <td class="num">{{ o.peak | thousands }}</td><td class="num">{{ o.unique | thousands }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="card-body faint small">One person who writes code in two organizations counts once in
+    each row here, and once in the totals above.</div>
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-head">People{% if f.people | length > people_shown | length %} <span class="faint small">(the first {{ people_shown | length }} of {{ f.people | length | thousands }}; the People CSV has them all)</span>{% endif %}</div>
+  {% if not f.people %}
+  <div class="card-body faint small">Nobody yet.</div>
+  {% else %}
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Email</th><th>Name</th><th class="num">Months active</th><th>First</th><th>Last</th>
+      <th class="num">Commits</th><th class="num">Repositories</th></tr></thead>
+    <tbody>
+    {% for p in people_shown %}
+    <tr><td class="mono">{{ p.email }}</td><td>{{ p.name }}</td><td class="num">{{ p.months }}</td>
+      <td>{{ p.first }}</td><td>{{ p.last }}</td><td class="num">{{ p.commits | thousands }}</td>
+      <td class="num">{{ p.repos | thousands }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</div>
+
+<p class="faint small">A committer is the author of a commit on any branch, counted in the month the
+  commit landed, in UTC.  People are matched by email address, so one person with two addresses counts
+  twice unless the repository's .mailmap joins them.  Bots such as Dependabot and Renovate are left
+  out{% if f.bots %} ({{ f.bots }} this period){% endif %}.  Archived repositories still count for the
+  months they had commits.  Worked out {{ f.generated_at }}.</p>
+{% endblock %}

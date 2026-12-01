@@ -4666,6 +4666,56 @@ def blast_radius_export(organization: str, request: Request,
                              f'attachment; filename="{name}"'})
 
 
+def _committer_filters(db, request: Request) -> tuple:
+    from app.core import committers
+
+    params = request.query_params
+    period = committers.clean_period(params.get("period", ""))
+    org = clean_text(params.get("org", ""), "Organization", limit=255, required=False)
+    return period, org
+
+
+@router.get("/committers")
+def committers_page(request: Request, user: User = Depends(current_user)):
+    """Unique people writing code: each month, the average month, the year."""
+    from app.core import committers
+    from app.core.models import CommitterMonth
+
+    rbac.require(user, "committers.read")
+    with session_scope() as db:
+        period, org = _committer_filters(db, request)
+        found = committers.summary(db, period, org,
+                                   names=rbac.visible_repository_names(db, user))
+        orgs = [o for (o,) in db.query(CommitterMonth.organization).distinct()
+                .order_by(CommitterMonth.organization) if o]
+        context = _shared(db, user)
+        context.update(active_page="committers", found=found,
+                       chart=committers.chart(found["monthly"]),
+                       periods=committers.periods(db), org_choices=orgs,
+                       people_shown=found["people"][:100],
+                       query=urlencode({"period": period, "org": org}))
+        return page(request, "committers.html", **context)
+
+
+@router.get("/committers/export")
+def committers_export(request: Request, what: str = "people",
+                      user: User = Depends(current_user)):
+    """The page as CSV: one row per person, or one row per month."""
+    from app.core import committers
+
+    rbac.require(user, "committers.read")
+    what = "monthly" if what == "monthly" else "people"
+    with session_scope() as db:
+        period, org = _committer_filters(db, request)
+        found = committers.summary(db, period, org,
+                                   names=rbac.visible_repository_names(db, user))
+    body = committers.csv_text(found, what)
+    return Response(
+        content=body, media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition":
+                 f'attachment; filename="committers-{what}-{period}.csv"'})
+
+
 @router.get("/utilization")
 def utilization_page(request: Request, user: User = Depends(current_user)):
     """CPU, memory, disk and network, for this server and for this app.

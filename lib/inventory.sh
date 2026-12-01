@@ -297,6 +297,44 @@ repo_branch_dates() {
                 | {(.[0]): (.[1] | tonumber)}] | add // {}'
 }
 
+# repo_committers <clone_dir> -> a JSON object of who wrote commits, by month.
+#
+#   {"since": "2025-12", "months": {"2026-01": [[email, name, commits], ...]}}
+#
+# For counting people who write code, which is how most code security tools
+# are licensed.  Every branch, because a person who only ever pushes to a
+# feature branch is still a person writing code.  Only refs/heads, so pull
+# request refs from forks do not count outsiders.  The month is when the
+# commit landed (committer date, in UTC), and the person is the author, after
+# any .mailmap.  Twelve whole months back plus this one.  Bots are dropped
+# by the reader, not here, so the rule lives in one place.
+#
+# Prints null on a shallow clone, where it would count what was fetched
+# rather than who worked here.
+repo_committers() {
+  local dir="$1" since
+  if [[ "$(git -C "$dir" rev-parse --is-shallow-repository 2>/dev/null)" == "true" ]]; then
+    echo null; return 0
+  fi
+  since=$(date -u -d "$(date -u +%Y-%m-01) -12 months" +%Y-%m-01 2>/dev/null) || { echo null; return 0; }
+  TZ=UTC git -C "$dir" log --branches --since="${since}T00:00:00Z" \
+      --date=format-local:%Y-%m --format='%cd%x09%aE%x09%aN' 2>/dev/null \
+    | awk -F'\t' 'NF >= 2 && $2 != "" {
+        k = $1 FS tolower($2)
+        if (!(k in n)) { if (++per[$1] > 5000) next; name[k] = $3; order[++c] = k }
+        n[k]++
+      }
+      END { for (i = 1; i <= c; i++) { k = order[i]; print k "\t" name[k] "\t" n[k] } }' \
+    | jq -Rsc --arg since "${since:0:7}" '
+        [split("\n")[] | select(length > 0) | split("\t")
+         | select(.[0] | test("^[0-9]{4}-[0-9]{2}$"))]
+        | {since: $since,
+           months: (group_by(.[0])
+                    | map({key: .[0][0],
+                           value: map([.[1], (.[2] // ""), ((.[3] // "1") | tonumber? // 1)])})
+                    | from_entries)}' 2>/dev/null || echo null
+}
+
 # branches_containing <clone_dir> <sha> -> comma-free newline list of branches
 # whose history contains that commit. This is how a finding at a commit is
 # attributed back to every branch it is reachable from.

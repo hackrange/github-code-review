@@ -178,6 +178,9 @@ scan_one_repo() {
   BRANCHES_PRESENT_JSON='[]'
   # Each of those branches' newest commit time, for the staleness report.
   BRANCH_DATES_JSON='{}'
+  # Who wrote commits, by month, for counting people.  null when not read,
+  # which leaves the last answer standing.
+  COMMITTERS_JSON='null'
   GHSCAN_SBOM_CDX=""
 
   local result_file="$results_dir/${slug}.json"
@@ -216,6 +219,8 @@ scan_one_repo() {
     f_code=$(json_file "$CODE_FINDINGS_JSON" code)
     f_iac=$(json_file "$MISCONFIG_JSON" iac)
     f_hosts=$(json_file "${DEFAULT_HOSTS_JSON:-null}" hosts)
+    local f_committers
+    f_committers=$(json_file "${COMMITTERS_JSON:-null}" committers)
 
     jq -cn \
       --slurpfile repo "$f_repo" \
@@ -234,6 +239,7 @@ scan_one_repo() {
       --slurpfile code_findings "$f_code" \
       --slurpfile misconfigurations "$f_iac" \
       --slurpfile default_hosts "$f_hosts" \
+      --slurpfile committers "$f_committers" \
       --argjson dur "$(( $(date +%s) - started ))" \
       --argjson code_ok "${CODE_PASS_COMPLETE:-true}" \
       --arg code_why "${CODE_PASS_INCOMPLETE:-}" \
@@ -273,6 +279,8 @@ scan_one_repo() {
         default_routes: $default_routes,
         # Host names the default branch serves or names.  null when not read.
         default_hosts: $default_hosts[0],
+        # Who wrote commits, by month, on any branch.  null when not read.
+        committers: $committers[0],
         branch_count: ($branches[0] | length),
         # The semgrep rules this run had, so a finding whose rule was not among
         # them is held open rather than read as fixed.
@@ -446,6 +454,10 @@ scan_one_repo() {
     # is reported about the code on it.
     BRANCH_DATES_JSON=$(repo_branch_dates "$clone_dir" 2>/dev/null || echo '{}')
     [[ "$BRANCH_DATES_JSON" == \{* ]] || BRANCH_DATES_JSON='{}'
+    # Who wrote commits each month, read now while every branch is still
+    # here, before Do Not Scan branches leave the clone below.
+    COMMITTERS_JSON=$(repo_committers "$clone_dir" 2>/dev/null || echo null)
+    [[ "$COMMITTERS_JSON" == \{* ]] || COMMITTERS_JSON='null'
     export GHSCAN_BRANCH_SET_PRESENT="$BRANCHES_PRESENT_JSON"
     # Every branch head, for whether a credential is still in the code.  The
     # ones the exclude patterns leave in come first, so a cap on how many are

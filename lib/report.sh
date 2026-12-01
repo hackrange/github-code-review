@@ -312,6 +312,8 @@ report_build() {
           default_routes: (.default_routes // null),
           # Host names the default branch serves or names, for tying sites to code.
           default_hosts: (.default_hosts // null),
+          # Who wrote commits, by month, for the committers page.
+          committers: (.committers // null),
           # The semgrep rules the run had for this repository.  Ingest holds open a
           # finding whose rule is missing, so a rule withdrawn upstream is not
           # read as everything it found being fixed.

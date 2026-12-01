@@ -95,6 +95,10 @@ PERMISSIONS = {
         "rule.mute.request", "rule.mute.approve",
         "audit.read",
         "utilization.read",
+        # How many people wrote code, by name and email address.  For
+        # licensing, and administrators only: it lists every author on the
+        # estate, which is not something to scope by team.
+        "committers.read",
         # External sites and dynamic scanning.  Administrators only, on
         # purpose: it points scanners at the internet and sends attack
         # payloads, and the list of every site the company runs is not

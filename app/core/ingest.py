@@ -1083,6 +1083,13 @@ def ingest_report(session, report_path: Path, scanned_repos: set = None,
 
             repo.default_hosts = json.dumps(code_hosts.load(hosts))
             repo.default_hosts_at = utcnow()
+        # Who wrote commits, by month.  Only a run that read them replaces
+        # the months it covers.
+        said = entry.get("committers")
+        if isinstance(said, dict):
+            from app.core import committers
+
+            committers.store(session, repo, said)
         dast = entry.get("dast")
         if isinstance(dast, dict) and dast.get("verdict"):
             repo.dast_verdict = str(dast.get("verdict"))[:16]

@@ -1305,3 +1305,12 @@ tr.decided-out > td.decision-cell { opacity: 1; }
 .report-progress.done .report-progress-fill { background: var(--ok); }
 .report-progress.failed .report-progress-fill { background: var(--bad); }
 .report-progress-stage { margin-top: .4rem; opacity: .85; }
+
+/* The committers page: the month in progress is lighter, and the average
+   month is a dashed line across the bars. */
+.chart .usage-bar.partial { opacity: .4; }
+.chart .avg-line { stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.legend .swatch.usage-key { background: var(--info); }
+.legend .swatch.usage-key.partial { opacity: .4; }
+.legend .swatch.avg-key { background: transparent; border-top: 2px dashed var(--warn);
+  border-radius: 0; height: 0; }
