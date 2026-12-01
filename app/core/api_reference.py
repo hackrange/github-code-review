@@ -101,6 +101,9 @@ GROUPS = [
                        "scans and the repositories behind them.  Needs the "
                        "external scope on an administrator's token, and External "
                        "sites switched on in Settings."),
+    ("AI", "Ask the model set up on the AI page from another tool, so it needs "
+           "no key of its own.  Needs the ai scope on an administrator's token, "
+           "and the AI page sharing the model with API tokens."),
 ]
 
 
@@ -413,6 +416,40 @@ def endpoints() -> list:
                           kind="integer", example=77)],
             "example": {"id": 77, "finding": 4182, "status": "revoked",
                         "decided_by": "admin"},
+        },
+        {
+            "id": "ai_complete", "group": "AI", "method": "POST",
+            "path": "/ai/complete",
+            "scope": "ai", "permission": "settings.write",
+            "summary": "Ask the AI model a question",
+            "description": "Sends one question to the model set up on the AI "
+                           "page and answers with its reply, so another tool "
+                           "needs no key of its own.  Needs the ai scope, which "
+                           "only an administrator's token can carry, and the AI "
+                           "page must share the model with API tokens.  Answers "
+                           "409 when it does not, 429 over the per minute limit "
+                           "set there, and 502 when the model did not answer.  "
+                           "Every question is counted on the AI usage page under "
+                           "api:<purpose>.",
+            "params": [],
+            "body": [{"name": "prompt", "type": "string", "required": True,
+                      "description": "The question, up to 400,000 characters."},
+                     {"name": "system", "type": "string", "required": False,
+                      "description": "Instructions for the model, up to 20,000 "
+                                     "characters."},
+                     {"name": "max_tokens", "type": "integer", "required": False,
+                      "description": "The longest answer to accept, 1 to 32000 "
+                                     "(never more than the AI page allows).  "
+                                     "Default 4000."},
+                     {"name": "purpose", "type": "string", "required": False,
+                      "description": "A short lowercase word saying what it is "
+                                     "for, kept with the usage."}],
+            "body_example": {"system": "Reply with JSON only.",
+                             "prompt": "Summarize these alerts: ...",
+                             "max_tokens": 1500, "purpose": "hunt"},
+            "example": {"text": "{\"summary\": \"...\"}", "provider": "openai",
+                        "model": "the-model-on-the-ai-page", "input_tokens": 812,
+                        "output_tokens": 240, "cut_off": False},
         },
         {
             "id": "approve_exception", "group": "Exceptions", "method": "POST",

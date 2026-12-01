@@ -2290,3 +2290,11 @@ from app.web.routes_external import api as _external_api  # noqa: E402
 for _route in _external_api.routes:
     router.add_api_route(_route.path, _route.endpoint, methods=list(_route.methods),
                          name=_route.name)
+
+
+# Asking the AI model on the AI page from another tool, the same way.
+from app.web.routes_api_ai import api as _ai_api  # noqa: E402
+
+for _route in _ai_api.routes:
+    router.add_api_route(_route.path, _route.endpoint, methods=list(_route.methods),
+                         name=_route.name)

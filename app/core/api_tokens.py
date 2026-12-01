@@ -50,6 +50,12 @@ SCOPES = {
     # every call rather than when the token is made.
     "external": ("External sites: list sites, record and start dynamic scans "
                  "(administrators only)"),
+    # Asking this installation's AI model a question from another tool, so it
+    # needs no key of its own.  Questions cost money and can carry whatever
+    # the other tool sends, so only an administrator's token can have it, the
+    # AI page has to share the model too, and both are checked on every call.
+    "ai": ("AI: ask this installation's AI model questions from another tool "
+           "(administrators only, when the AI page shares it)"),
 }
 
 PREFIX = "gcr_"
@@ -74,6 +80,8 @@ def allowed_scopes(owner, scopes) -> list:
     wanted = sorted({s.strip() for s in scopes if s.strip() in SCOPES})
     if "external" in wanted and not rbac.can(owner, "external.manage"):
         raise ValueError("Only an administrator's token can work with external sites.")
+    if "ai" in wanted and not rbac.can(owner, "settings.write"):
+        raise ValueError("Only an administrator's token can ask the AI.")
     if "approve" in wanted and not (rbac.can(owner, "waiver.approve")
                                     and rbac.can(owner, "exclusion.write")):
         raise ValueError("Only an administrator's token can approve exceptions.")

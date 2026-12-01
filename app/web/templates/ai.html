@@ -262,6 +262,30 @@
   </div>
 
   <div class="card">
+    <div class="card-head">Share with API tokens</div>
+    <div class="card-body">
+      <label class="check">
+        <input type="checkbox" name="ai.api_share" value="1"
+               {{ 'checked' if values['ai.api_share'] }}>
+        Let administrators' API tokens with the ai scope ask this model questions
+      </label>
+      <p class="faint small">Another tool, like a security dashboard, can then
+        use this model through <span class="mono">POST /api/v1/ai/complete</span>
+        instead of needing its own key.  Only a token an administrator made, with
+        the ai scope, can use it.  What it sends goes to the provider above as it
+        came, so share it only with tools you trust with that.  Every question is
+        counted on the AI usage page under <span class="mono">api:</span> and the
+        purpose the tool gives.  Nothing goes out while the provider above is off.</p>
+      <label>Questions per minute
+        <input type="number" name="ai.api_per_minute" min="1" max="600"
+               value="{{ values['ai.api_per_minute'] }}">
+      </label>
+      <p class="faint small">All API tokens together.  Over it, a tool is told to
+        wait a minute.</p>
+    </div>
+  </div>
+
+  <div class="card">
     <div class="card-head">Code reasoning</div>
     <div class="card-body">
       <label class="check">

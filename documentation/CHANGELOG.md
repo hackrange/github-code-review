@@ -4,6 +4,19 @@ Newest first.  Written for somebody deciding whether to upgrade, so every entry
 says what is different for a person using the product rather than which files
 moved.
 
+## 2026-12-01
+
+**Other tools can use the AI model set up here.**  Tick Share with API tokens
+on the AI page, and an administrator's API token with the new ai scope can ask
+the model a question with POST /api/v1/ai/complete, so a tool like a security
+dashboard needs no AI key of its own.  It is off until an administrator shares
+it, only an administrator's token can carry the ai scope, and both are checked
+on every call, so a token stops working the moment its owner is no longer an
+administrator or the sharing is turned off.  A per minute limit on the same
+page covers all tokens together.  Every question is counted on the AI usage
+page under api: and the purpose the tool gives.  A failed question says only
+that the AI did not answer; the reason stays in the log for an administrator.
+
 ## 2026-11-12
 
 **Let a team see its own external sites.**  External sites groups, a new kind

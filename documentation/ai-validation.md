@@ -222,3 +222,16 @@ grades from the learned rules and the AI grades already given, and with no
 provider set up the bulk button on the findings list becomes **Apply learned
 rules**, which answers from the rules alone and sends nothing anywhere.  Every validation, bulk run,
 save, test and rule decision is in the audit log.
+
+## Sharing the model with other tools
+
+Another tool, like a security dashboard, can ask the model set up here instead
+of needing an AI key of its own.  Tick Share with API tokens on the AI page,
+then make an API token with the ai scope on IDE tokens.  Only an administrator
+can make one, and it stops working if its owner stops being an administrator
+or the sharing is turned off.  The tool sends POST /api/v1/ai/complete with a
+prompt, optionally a system text, max_tokens and a one word purpose, and gets
+the model's answer back.  What it sends goes to the provider as it came, so
+share it only with tools you trust with that.  The per minute limit on the
+same card covers all tokens together, and every question shows on the AI usage
+page under api: and its purpose.

@@ -135,6 +135,15 @@ SETTINGS = {
                                    "Also ask about handlers that look a record up from "
                                    "the request and return it whole, C# and Java "
                                    "included.  At most 15 a repository, each once."),
+    # Off by default for the same reason as the provider.  On, an
+    # administrator's API token with the ai scope can ask the model questions
+    # from another tool (a security dashboard, say) without its own key.
+    "ai.api_share":            (False, False,
+                                "Let administrators' API tokens with the ai scope ask "
+                                "this model questions."),
+    "ai.api_per_minute":       (20, False,
+                                "Most questions API tokens may send in a minute, all "
+                                "tokens together."),
     # What the custom service charges, per million tokens, for the cost page.
     # Kept as text so 0.10 stays 0.10.  Empty is not counted.
     "ai.price_input":          ("", False, "Price per million input tokens."),
@@ -221,6 +230,9 @@ def read_form(form, text, number, url, checked) -> dict:
         "ai.auto_review_max": number(form.get("ai.auto_review_max") or 200,
                                      "New findings per scan", 0, 100_000),
         "ai.code_reasoning": checked("ai.code_reasoning"),
+        "ai.api_share": checked("ai.api_share"),
+        "ai.api_per_minute": number(form.get("ai.api_per_minute") or 20,
+                                    "API questions per minute", 1, 600),
         "ai.code_reasoning_monthly_tokens": number(
             form.get("ai.code_reasoning_monthly_tokens") or 0,
             "Monthly token limit", 0, 2_000_000_000),
