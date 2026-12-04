@@ -99,7 +99,7 @@ JWT_PRIVILEGE_CLAIMS='["roles","role","scope","scp","scopes","permissions",
 # the thing being avoided.  A handful of commits gives the average diff, and
 # the commit count turns that into a projection.  It is an estimate and is
 # treated as one: the limit is a ceiling for the obviously impossible, not a
-# fine judgement about the merely large.
+# fine judgment about the merely large.
 history_volume_mb() {
   local dir="$1" sample="${2:-40}"
   local commits; commits=$(git -C "$dir" rev-list --all --count 2>/dev/null || echo 0)
@@ -186,7 +186,7 @@ history_is_too_big() {
 #   *.har      matches  traffic/session.har  (the file)
 #   Blueprint/ matches  Blueprint/x/y.json
 #
-# A trailing slash is stripped rather than honoured, so "coverage" and
+# A trailing slash is stripped rather than honored, so "coverage" and
 # "coverage/" are the same thing.  Somebody writing one and meaning the other
 # is not a distinction worth failing on.
 _glob_to_regex() {
@@ -984,7 +984,7 @@ derive_secret_facts() {
           # reports its own and trufflehog does not, and the merge still wants
           # the highest any engine saw.
           _shannon: ($s | shannon),
-          # A value in key armour is a key.  Its body is base64, base64 spells
+          # A value in key armor is a key.  Its body is base64, base64 spells
           # anything given enough of it, and matching placeholder words against
           # that is how a real private key got dropped as a stand-in.
           placeholder_pattern_match:

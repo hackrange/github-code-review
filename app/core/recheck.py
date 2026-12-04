@@ -7,7 +7,7 @@ over the one file, say what it sees, and write none of it down.
 
 Read only on purpose.  A scan decides a finding's state by walking every branch
 and every commit; this looks at one file at one moment.  "Not in this file on
-this branch right now" is not the same as "gone", and writing that judgement
+this branch right now" is not the same as "gone", and writing that judgment
 into the findings table would both race a running scan and overwrite a complete
 answer with a partial one.  So the answer is shown and then discarded.
 """

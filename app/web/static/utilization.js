@@ -368,8 +368,8 @@
         go(f, Math.min(t, Date.now()), false);
       } }, ["Show"]),
       h("button", { type: "button", class: "btn", onclick: function () {
-        var width = to - from, centre = from + width / 2;
-        var nt = Math.min(Date.now(), centre + width);
+        var width = to - from, center = from + width / 2;
+        var nt = Math.min(Date.now(), center + width);
         go(Math.max(Date.now() - 366 * DAY, nt - width * 2), nt, nt >= Date.now() - 60000);
       } }, ["Zoom out"]),
       h("button", { type: "button", class: "btn", onclick: function () {

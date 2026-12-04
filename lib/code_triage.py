@@ -2018,7 +2018,7 @@ def _drop_numeric_casts(expression: str) -> str:
 
     The cast has to swallow its operand or the value it made safe is still
     sitting there looking unescaped.  It reaches a bare variable and also a
-    whole parenthesised expression, which is how the idiom is actually
+    whole parenthesized expression, which is how the idiom is actually
     written: (int)($row['id'] ?? 0).
     """
     out = CAST_TO_NUMBER.sub(" 0 ", expression or "")
@@ -2047,7 +2047,7 @@ def _drop_call(expression: str, names) -> tuple:
     """Delete one whole call to any of these names, arguments included.
 
     Returns (expression, changed).  Deleting the arguments along with the call
-    is the point: what a sanitiser wraps is covered by it, however deeply.
+    is the point: what a sanitizer wraps is covered by it, however deeply.
     """
     for found in re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", expression):
         if found.group(1) not in names:
@@ -2080,7 +2080,7 @@ def _unescaped_values(expression: str, escapers=BASE_ESCAPERS) -> list:
         return None
     body = OUTPUT_STATEMENT.match(expression.strip())
     working = body.group(1) if body else expression
-    # These two have to be recognised before the quotes come off, because what
+    # These two have to be recognized before the quotes come off, because what
     # makes them safe is that an argument is a literal.
     working = LITERAL_FORMAT_CALL.sub(" 'date' ", working)
     working = JSON_HEX_CALL.sub(" 'json' ", working)
@@ -2702,7 +2702,7 @@ def judge(rule: str, path: str, matched: str, source: str, line: int = 0,
             value = candidate.strip()
             if not value:
                 continue
-            # Key armour is exempt for the same reason it is on the secrets
+            # Key armor is exempt for the same reason it is on the secrets
             # side: a private key body is base64, and base64 spells anything
             # given enough of it.
             if "PRIVATE KEY-----" in value:
@@ -3554,7 +3554,7 @@ def _aspnet_judgement(facts: dict, relative: str, source: str, line: int):
 #
 # Express, FastAPI and Flask, and Spring.  The rules mark every route handler
 # semgrep sees no guard on.  Whether one was forgotten is a question about its
-# neighbours: kept for a person only when another route in the same file is
+# neighbors: kept for a person only when another route in the same file is
 # guarded and nothing covers the whole router.  A file of routes none of which
 # ask for a sign in is public on purpose, or guarded where it is mounted, and
 # is advisory.

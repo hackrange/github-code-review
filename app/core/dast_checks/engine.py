@@ -871,12 +871,12 @@ def _two_account_evidence(url, resp_a, resp_b, resp_anon, intent_a="", intent_b=
         bits.append("Judge the finding against those descriptions: if the first "
                     "account reaching this object is within what it is meant to do "
                     "(for example a read only auditor that may see everything), it "
-                    "is expected, so re-categorise it or mark it a false positive; "
+                    "is expected, so re-categorize it or mark it a false positive; "
                     "if it is not, it is a real broken access control.")
     else:
         bits.append("Validate this before acting on it: if the two accounts are "
                     "meant to share this access, for example a read only auditor "
-                    "role that can see everything, it is expected; re-categorise "
+                    "role that can see everything, it is expected; re-categorize "
                     "its severity or mark it a false positive.")
     return " ".join(bits)[:1600]
 
@@ -1086,7 +1086,7 @@ def _graphql_evidence(path, introspection_on, mutations, has_token, has_oracle,
     bits.append("")
     bits.append("Validate before acting: if this endpoint is not reachable from "
                 "the internet, or the amplified fields are rate limited at the "
-                "edge in production, re-categorise it or mark it a false "
+                "edge in production, re-categorize it or mark it a false "
                 "positive.  Staging hosts sometimes relax these.")
     return "\n".join(bits)[:1800]
 

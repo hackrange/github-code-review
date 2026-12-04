@@ -1,6 +1,6 @@
 """The two questions severity folds into one, asked separately.
 
-A severity is a single number standing in for two different judgements, and
+A severity is a single number standing in for two different judgments, and
 folding them together is why a work list reads as black or white.  "Critical"
 is saying both that this would hurt and that somebody could do it, and a rule
 that fires on a line of code is only ever entitled to an opinion about the
@@ -276,7 +276,7 @@ def likelihood_of(finding) -> tuple:
     # provider is the only thing that knows.  Over, because it is a fact read
     # from the value rather than a statistic about a population, and it is
     # exact where the base image argument is only probable: every correct
-    # validator in the world rejects a token past its expiry, and no judgement
+    # validator in the world rejects a token past its expiry, and no judgment
     # is involved in comparing two numbers.
     #
     # This is the rare finding that gets *less* dangerous on evidence.  Most
@@ -424,13 +424,13 @@ MATRIX = {
 # It is not a verdict and it must never be shown as one.  The rules that keep
 # it honest:
 #
-#   The band is the judgement and the position inside it is arithmetic.  Which
+#   The band is the judgment and the position inside it is arithmetic.  Which
 #   band a finding lands in is decided by the two axes above, which are words
 #   somebody can argue with.  Where it sits inside that band is decided only by
 #   things that are genuinely numeric: how likely exploitation is as a
 #   published probability, how severe an advisory says the outcome is, how many
 #   people can reach the repository.  So 84 against 82 means "the same
-#   judgement, slightly more exposure", which is true, and is all it ever
+#   judgment, slightly more exposure", which is true, and is all it ever
 #   claims.
 #
 #   Nothing is scored twice.  The band already used the threshold; the position

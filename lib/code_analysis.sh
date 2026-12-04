@@ -23,7 +23,7 @@ semgrep_valid_configs() {
 # _semgrep_html_blocks <dir> <full_name> <out_json> <extra_rules>
 #
 # Merges into the semgrep output that is already there, so everything
-# downstream - normalising, triage, blame - treats these exactly like any other
+# downstream - normalizing, triage, blame - treats these exactly like any other
 # code finding, which is what they are.
 _semgrep_html_blocks() {
   local dir="$1" full_name="$2" out="$3" extra="$4"
@@ -192,7 +192,7 @@ run_semgrep() {
   # And again over the JavaScript inside HTML pages, which the pass above
   # cannot see: semgrep parses HTML and it parses JavaScript, but not one
   # inside the other, so a cross site scripting bug written in a page rather
-  # than a module goes unreported.  The blocks are pulled out, analysed as
+  # than a module goes unreported.  The blocks are pulled out, analyzed as
   # JavaScript, and the findings put back on the line of the page they came
   # from.
   _semgrep_html_blocks "$dir" "$full_name" "$out" "$extra"
@@ -212,7 +212,7 @@ run_semgrep() {
     echo '{}' > "$out"
   fi
   # semgrep keeps going when a single file defeats it, and says so in the
-  # report rather than in its exit status.  Those files were not analysed, so
+  # report rather than in its exit status.  Those files were not analyzed, so
   # anything in them is missing rather than gone.
   local gave_up
   gave_up=$(jq '[ (.errors[]? | select((((.type? // "") | tostring) + " " + ((.message? // "") | tostring)) | test("timeout|out of memory|too big|killed"; "i"))),
@@ -560,7 +560,7 @@ run_gosec() {
   local dir="$1" repo="$2" branch="$3" web="$4"
   have_cmd gosec || { log_debug "gosec not installed, skipping"; echo '[]'; return 0; }
   # gosec resolves types through go/packages, which shells out to `go list`.
-  # Without a toolchain it exits zero having analysed nothing, which reads as
+  # Without a toolchain it exits zero having analyzed nothing, which reads as
   # a clean Go codebase and is the most dangerous way for an engine to fail.
   # Say so instead.
   have_cmd go || {

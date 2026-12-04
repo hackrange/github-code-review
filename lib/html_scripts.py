@@ -1,4 +1,4 @@
-"""Pull the JavaScript out of HTML pages so it can be analysed as JavaScript.
+"""Pull the JavaScript out of HTML pages so it can be analyzed as JavaScript.
 
 semgrep does not read inside a <script> block.  It parses HTML and it parses
 JavaScript, and a page with both gets the HTML rules only - so a cross site

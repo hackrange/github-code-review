@@ -922,7 +922,7 @@ news. So a partial repository can gain findings and never lose them.
 
 **What a repository timeout does.** `scan.timeout_per_repo` stops the work, not
 just the bookkeeping. The worker and everything it started - git, gitleaks,
-trufflehog, syft - are listed and signalled together, children first, and
+trufflehog, syft - are listed and signaled together, children first, and
 anything still alive twenty seconds later is killed outright. This matters
 because a worker is a shell whose real work happens in those children: signal
 the shell alone and they carry on, reparented to init, holding the run open on

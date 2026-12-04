@@ -107,7 +107,7 @@ PRECEDENTS = [
                  "request rate limit and edge counting never see the real volume.",
         "precedent": "Bypassing login and one time code rate limits by batching or "
                      "aliasing GraphQL operations is a documented technique, "
-                     "recognised in the OWASP API Security Top 10 as unrestricted "
+                     "recognized in the OWASP API Security Top 10 as unrestricted "
                      "resource consumption.",
     },
     {
@@ -132,7 +132,7 @@ PRECEDENTS = [
                  "response, taking the user's own data.",
         "precedent": "A permissive CORS policy that reflects any origin with "
                      "credentials is a well documented cause of cross-origin data "
-                     "theft, recognised in OWASP guidance and reported in many "
+                     "theft, recognized in OWASP guidance and reported in many "
                      "public disclosures.",
     },
     {

@@ -822,7 +822,7 @@ def _risk_context(repo, connection, reach: dict = None) -> dict:
 
 
 def _set_aside_placeholders(session, document, seen_at, seen_fingerprints) -> int:
-    """Credentials this run read, recognised, and deliberately did not report.
+    """Credentials this run read, recognized, and deliberately did not report.
 
     A value matching a triage rule, or one too short or too uniform to be a
     credential, is kept out of the reported set.  It is not thrown away: the
@@ -1434,7 +1434,7 @@ def ingest_report(session, report_path: Path, scanned_repos: set = None,
             before = moved("encrypted_secret")
 
             # Somebody is exploiting this in the wild, and nothing here says
-            # the code does not ship.  The advisory's own grade is a judgement
+            # the code does not ship.  The advisory's own grade is a judgment
             # about the flaw in the abstract; CISA listing it is an
             # observation about attackers, and it outranks the abstract.
             #

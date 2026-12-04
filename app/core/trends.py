@@ -14,7 +14,7 @@ day.  It is exact, severities included.
 A reconstruction is worked out from when each finding was first seen and when
 it was resolved.  It is the only way to have any history before this table
 existed, and it is honest about counts: a finding first seen on the second and
-resolved on the ninth was open on the fifth, and no judgement is involved in
+resolved on the ninth was open on the fifth, and no judgment is involved in
 saying so.  It is not honest about severity, because severity is stored as its
 current value, so a finding regraded this morning appears in a reconstruction
 as though it always carried that grade.  The chart marks the boundary rather

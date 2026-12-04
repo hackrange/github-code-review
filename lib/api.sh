@@ -144,7 +144,7 @@ _api_handle_secondary() {
   return 1
 }
 
-# Primary budget exhausted, signalled by a 403/429 with remaining=0.
+# Primary budget exhausted, signaled by a 403/429 with remaining=0.
 _api_handle_primary() {
   local hdr="$1"
   local remaining reset now wait maxwait

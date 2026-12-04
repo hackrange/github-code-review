@@ -9,7 +9,7 @@ sitting in it.
 Two halves, and this is the offline one.  The other half is the OSV feed, which
 already reaches this tool through osv-scanner: OpenSSF publishes MAL advisories
 into OSV, so a package somebody has already reported comes back with the rest
-of the advisories and only has to be recognised.  What is here is the set of
+of the advisories and only has to be recognized.  What is here is the set of
 questions that can only be answered while the checkout is on disk, which is the
 same reason triage runs where it does.
 

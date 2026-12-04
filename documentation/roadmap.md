@@ -422,7 +422,7 @@ What it should look like:
   same accident that filtered a real private key because its base64 happened
   to contain "mock", and it would be a poor joke to reintroduce it one layer
   down.
-- Key armour stays exempt, for the same reason it is exempt now.
+- Key armor stays exempt, for the same reason it is exempt now.
 - Only decode what decodes.  Anything that comes back as bytes rather than
   readable text is a key, not a sentence, and is left alone.
 

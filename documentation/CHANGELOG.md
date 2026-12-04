@@ -4,6 +4,19 @@ Newest first.  Written for somebody deciding whether to upgrade, so every entry
 says what is different for a person using the product rather than which files
 moved.
 
+## 2026-12-04
+
+**Check whether a package is used, from any finding.**  Every finding page has
+a Reachability checker button.  Type a package name, with or without a
+version, and it reads that finding's repository and branch and answers one
+question: can this be removed.  It shows which file declares the package,
+which package pulls it in, every line of code that imports it, and the next
+step, such as upgrading the parent or pinning a fixed version.  It reads npm
+and yarn, Python, Go, Maven and Gradle, NuGet, Ruby, Composer and Cargo.
+Anybody who can see the finding can run it.  Nothing is saved, and the copy
+of the code is deleted when the check ends.  When AI analysis is set up, a
+person who may validate findings can ask the model for a second read.
+
 ## 2026-12-01
 
 **Other tools can use the AI model set up here.**  Tick Share with API tokens

@@ -296,6 +296,10 @@
           {% if report and report.ready %}Write the security report again{% else %}Security report{% endif %}</button>
       </form>
     {% endif %}
+    {% if f.repository %}
+      <button class="btn" type="button" data-modal="package-use-modal"
+              title="Is a package used on this branch, and can it be removed">Reachability checker</button>
+    {% endif %}
     {% if can_waive and f.state.value == 'open' %}
       <button class="btn primary" type="button" data-modal="waive-modal">Waive</button>
     {% endif %}
@@ -577,7 +581,7 @@
     {% endif %}
 
     {# The arithmetic, because a score nobody can take apart is one people
-       either obey or ignore.  The band is the judgement above; these only move
+       either obey or ignore.  The band is the judgment above; these only move
        it within the band. #}
     <details>
       <summary class="small">How the {{ assessment.score }} was arrived at</summary>
@@ -1464,4 +1468,56 @@
     </form>
   </div>
 </div>
+{% if f.repository %}
+{# data-sticky: only the buttons and Escape close it. #}
+<div class="modal-backdrop" id="package-use-modal" data-sticky hidden
+     data-url="{{ base }}/findings/{{ f.id }}/package-use">
+  <div class="modal wide">
+    <div class="modal-head">Reachability checker
+      <button type="button" class="modal-close" data-close-modal>&times;</button></div>
+    <div class="modal-body">
+      <p class="small faint">Reads <span class="mono">{{ f.repository }}</span>{% if f.branch %}
+        on <span class="mono">{{ f.branch }}</span>{% endif %} and shows who
+        declares a package, what pulls it in, and every line of code that
+        uses it.  Nothing is saved.</p>
+      <form id="package-use-form" class="pu-form" autocomplete="off">
+        <div class="field">
+          <label for="pu-package">Package</label>
+          <input type="text" id="pu-package" name="package" required maxlength="214"
+                 value="{{ f.package_name or '' }}" placeholder="extract-zip">
+        </div>
+        <div class="field">
+          <label for="pu-version">Version <span class="faint">(optional)</span></label>
+          <input type="text" id="pu-version" name="version" maxlength="64"
+                 value="{{ f.package_version or '' }}" placeholder="any">
+        </div>
+        <div class="field">
+          <label for="pu-ecosystem">Package type</label>
+          <select id="pu-ecosystem" name="ecosystem">
+            <option value="">Work it out</option>
+            {% for value, label in package_types.items() %}
+            <option value="{{ value }}"{% if value == package_type %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field pu-go">
+          <button type="submit" class="btn primary" id="pu-run">Check</button>
+        </div>
+        {% if can_validate %}
+        <label class="check pu-ai"><input type="checkbox" name="ai" value="1">
+          <span>Also ask {{ ai_model }} for a second read.  {% if ai_sends_code %}The
+            matching lines of code are sent to it.{% else %}Only file names and
+            package names are sent to it.{% endif %}</span></label>
+        {% endif %}
+      </form>
+      <div id="pu-status" class="notice info" hidden></div>
+      <div id="pu-result"></div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn" data-close-modal>Close</button>
+    </div>
+  </div>
+</div>
+<script src="{{ base }}/static/package_use.js?v={{ asset_v('package_use.js') }}"></script>
+{% endif %}
 {% endblock %}

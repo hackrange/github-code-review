@@ -162,7 +162,7 @@ def make_recovery_codes() -> tuple:
     for _ in range(RECOVERY_CODE_COUNT):
         raw = secrets.token_hex(5)
         plain.append(f"{raw[:5]}-{raw[5:]}")
-    # Hash the code the way check_totp normalises what is typed (spaces and the
+    # Hash the code the way check_totp normalizes what is typed (spaces and the
     # hyphen removed), so a code entered with or without its hyphen verifies.
     # Hashing the displayed form here while check_totp strips the hyphen before
     # checking meant no recovery code ever matched.
@@ -184,7 +184,7 @@ def _consume_recovery_code(user: User, code: str) -> bool:
     if not stored:
         return False
 
-    # The code arrives already normalised (check_totp strips spaces and the
+    # The code arrives already normalized (check_totp strips spaces and the
     # hyphen).  Match the canonical hash, and also the older form that hashed
     # the hyphenated code, so codes issued before the fix still work.
     candidates = {hashlib.sha256(code.encode()).hexdigest()}

@@ -230,7 +230,7 @@ vulns_osv() {
     }
     # OpenSSF publishes its malicious package database into OSV as MAL
     # advisories, so a package somebody has already reported comes back with
-    # everything else and only has to be recognised.  This is not a
+    # everything else and only has to be recognized.  This is not a
     # vulnerability in a package: the package is the attack, and nothing about
     # upgrading it helps.
     | if ((.id // "") | startswith("MAL-")) then

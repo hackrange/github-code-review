@@ -110,7 +110,7 @@
        *
        * One panel serves every row's Edit button and the Add button as well,
        * so whatever was in it last time is still there: the name of a row
-       * somebody looked at and cancelled, a tick box turned off two rows ago,
+       * somebody looked at and canceled, a tick box turned off two rows ago,
        * and the id of the row that was being edited, which would make Add
        * save over it.  A field this row says nothing about has to be the
        * panel's own default rather than somebody else's answer. */
@@ -268,7 +268,7 @@
   /* A form whose answer takes a while.  The button says so and cannot be
    * pressed twice, because a second press is a second paid request and the
    * page gives no other sign that the first one is still going.  Registered
-   * after the confirmation above, so a cancelled confirmation never gets
+   * after the confirmation above, so a canceled confirmation never gets
    * here. */
   document.querySelectorAll("form[data-busy]").forEach(function (form) {
     form.addEventListener("submit", function (event) {

@@ -649,7 +649,7 @@ def posture(query) -> dict:
         "patched": patched,
         "fixable": fixable,
         "fixable_share": round(100.0 * fixable / total),
-        # The one number that is a judgement rather than a count, and it is
+        # The one number that is a judgment rather than a count, and it is
         # deliberately coarse: three words, not a score out of a hundred.
         "standing": ("needs attention now" if (proven or hostile)
                      else "work to do" if serious

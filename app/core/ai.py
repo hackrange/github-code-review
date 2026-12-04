@@ -393,7 +393,7 @@ def complete(cfg: dict, system: str, prompt: str, *, max_tokens: int = None,
             out.update(_openai(cfg, system, prompt, max_tokens, timeout))
         else:
             out.update(_custom(cfg, system, prompt, timeout))
-    except Exception as exc:  # pragma: no cover - the last line of defence
+    except Exception as exc:  # pragma: no cover - the last line of defense
         log.exception("AI request to %s failed", provider)
         out["ok"] = False
         out["error"] = f"The request failed: {type(exc).__name__}."

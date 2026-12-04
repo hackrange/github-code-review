@@ -34,7 +34,7 @@ READ_LIMIT = 400_000
 
 # match:   which files are worth opening, on the path
 # version: what the version looks like inside one
-# purl:    what to call it so an advisory database recognises it
+# purl:    what to call it so an advisory database recognizes it
 SIGNATURES = (
     {"name": "phpmailer/phpmailer", "purl": "pkg:composer/phpmailer/phpmailer",
      "match": r"(^|/)class\.phpmailer\.php$",

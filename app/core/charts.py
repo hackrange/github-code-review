@@ -222,7 +222,7 @@ def risk_line(points: list, width: int = 720, height: int = 240,
         # and is named in the point's hover title.
         label = str(values[i])
         bubble_w = round(len(label) * 6.6 + 12, 1)
-        # Centre the bubble on the point, then keep it inside the frame so the
+        # Center the bubble on the point, then keep it inside the frame so the
         # first and last ones are not clipped at the edges.
         bx = x - bubble_w / 2.0
         bx = max(2.0, min(bx, width - bubble_w - 2.0))

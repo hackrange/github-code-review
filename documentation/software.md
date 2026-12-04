@@ -72,6 +72,28 @@ that number is read rather than assumed to be zero. Advisories ride along in
 the `vulnerabilities` array, each graded as this graded it and pointed at the
 exact version rather than the package.
 
+## Is a package used, and can it be removed
+
+Open any finding in the repository and press **Reachability checker**. Type the
+package name. A version is optional. The check fetches the finding's branch,
+reads it in memory, and reports:
+
+* which manifest declares the package, and whether it is a development
+  dependency
+* what pulls it in, as a chain from a package you asked for down to this one
+* every file and line that imports it, with tests and build tooling marked
+* a plain answer: used by the application, used only by tests, safe to
+  delete, or not yours to delete because another package needs it
+
+Lock files it reads: package-lock.json, yarn.lock, poetry.lock, uv.lock,
+Pipfile.lock, go.sum, gradle.lockfile, packages.lock.json, Gemfile.lock,
+composer.lock and Cargo.lock. Maven writes no lock file, so for a package
+Maven brings in indirectly the answer names the command to run instead.
+
+For Java and .NET the search goes by namespace, which is a close guess and
+not proof. The answer says so, and a clean build after removing the package
+is the real test.
+
 ## Where the data comes from
 
 The SBOM a scan writes, read into the database at the end of the run. Turn

@@ -58,7 +58,7 @@ _scanning_connections = set()
 _inflight = 0
 _process_lock = threading.Lock()
 
-# Set while a stop is being honoured, so the run that is going down knows the
+# Set while a stop is being honored, so the run that is going down knows the
 # difference between being killed and falling over.
 _stopped = threading.Event()
 
@@ -272,7 +272,7 @@ def sweep_orphans() -> int:
         if not path.is_dir():
             continue
         # The run id is in the name, so a directory belonging to a scan that
-        # is going right now can be recognised and left alone.  This is meant
+        # is going right now can be recognized and left alone.  This is meant
         # to run at start up, when nothing can be running, but relying on that
         # was one restructure away from deleting a live scan's clones out from
         # under it.
@@ -492,7 +492,7 @@ def stop_scan(run_id=None) -> dict:
         return {"ok": False, "reason": "Nothing is running."}
 
     _stopped.set()
-    # Read this before signalling anything.  Once the process is gone its
+    # Read this before signaling anything.  Once the process is gone its
     # command line is gone with it, and that is what identifies the strays.
     marker = _work_marker(process)
 

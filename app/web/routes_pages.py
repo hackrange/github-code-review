@@ -982,7 +982,7 @@ def trends_page(request: Request, user: User = Depends(current_user)):
 
         # What this period actually read, and what the page may therefore name.
         #
-        # The chart honoured the period because it is drawn from the rollup.
+        # The chart honored the period because it is drawn from the rollup.
         # Everything beside it was drawn from the findings as they stand now,
         # and a finding carries no notion of a period at all, so Today still
         # listed every branch and repository the estate has ever held.
@@ -1380,7 +1380,7 @@ def findings(request: Request, user: User = Depends(current_user)):
     severity = params.get("severity", "")
     kind = params.get("kind", "")
     # "any" is every state.  The query already reads anything it does not
-    # recognise as no state filter at all, so it is named that here and the
+    # recognize as no state filter at all, so it is named that here and the
     # dropdown says what the list underneath it is actually showing.
     state = params.get("state", "open")
     if state not in {s.value for s in FindingState}:
@@ -1769,7 +1769,7 @@ def finding_detail(finding_id: int, request: Request, msg: str = "",
         # Which host it came from, so the link out is not labeled GitHub for
         # everybody.  The connection knows; fall back on the link itself for a
         # finding that predates connections.
-        from app.core import connections as connection_store
+        from app.core import connections as connection_store, package_use
 
         provider = ""
         if row.connection:
@@ -1969,6 +1969,8 @@ def finding_detail(finding_id: int, request: Request, msg: str = "",
                        ai_model=ai.describe_model(ai_cfg),
                        ai_sends_code=(bool(ai_cfg.get("ai.send_code"))
                                       and row.kind != FindingKind.CREDENTIAL),
+                       package_types=package_use.ECOSYSTEMS,
+                       package_type=package_use.ecosystem_of(row.ecosystem),
                        report=report,
                        report_fp=assessment.awaiting_for(report, row.id),
                        report_changes=(assessment.changes_since(db, report["row"])

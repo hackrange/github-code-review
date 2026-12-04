@@ -304,7 +304,7 @@ check_engines() {
 #
 # timeout(1) only ever signals the process it was given.  A worker is a shell
 # whose real work happens inside git, gitleaks and trufflehog, and those are
-# what carry on when the shell is signalled.  On an account with thousands of
+# what carry on when the shell is signaled.  On an account with thousands of
 # branches, seven workers outlived their own limit by twenty minutes: their
 # wrappers were gone, they had been reparented to init, and they were still
 # burning the machine on results nobody was left to collect, while holding the
@@ -312,7 +312,7 @@ check_engines() {
 # A limit that stops the bookkeeping and not the work is not a limit.
 #
 # So the deadline takes down the tree rather than its root.  The descendants
-# are listed before anything is signalled, because once the root dies its
+# are listed before anything is signaled, because once the root dies its
 # children are reparented to init and there is no way left to find them.
 #
 # The worker stays in this process group on purpose.  Stopping a scan from the
@@ -331,7 +331,7 @@ if [[ "${1:-}" == "__supervise" ]]; then
   }
 
   # Depth first: children are printed before the parent that owns them, so
-  # signalling the list in order never orphans anything still on it.
+  # signaling the list in order never orphans anything still on it.
   _tree_of() {
     local kid
     for kid in $(_children "$1"); do _tree_of "$kid"; done
@@ -342,7 +342,7 @@ if [[ "${1:-}" == "__supervise" ]]; then
   _worker_pid=$!
 
   _watchdog_pid=""
-  # Says whether the watchdog got as far as signalling anything.  Without it
+  # Says whether the watchdog got as far as signaling anything.  Without it
   # this shell cancels the watchdog the moment the worker dies, which is the
   # moment the escalation to KILL is still pending: anything that ignored the
   # first signal then outlives both of them.

@@ -132,7 +132,7 @@ ARG GOSEC_VERSION=2.29.0
 ARG GOSEC_SHA256_AMD64=6431b119741c1f4a50fdfcf94e782e16b9e642afc8c7fa9b5d39d48bf3003095
 ARG GOSEC_SHA256_ARM64=c71244ec8d37488fd479d0d26990968fee03ece48b305d8224ac0c1ebd66e87c
 # gosec reads types through go/packages, which shells out to `go list`.  With
-# no toolchain it exits zero having analysed nothing, so the compiler comes
+# no toolchain it exits zero having analyzed nothing, so the compiler comes
 # with it or the engine is worse than absent.
 # The dynamic scanning engines for External sites, the same set nextgen-dast
 # drives.  Go binaries checked against their projects' published sums; the

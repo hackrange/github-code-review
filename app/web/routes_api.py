@@ -7040,3 +7040,86 @@ async def run_code_reasoning(repo_id: int, request: Request,
     code_reasoning.after_scan([name], force=True)
     return redirect(_back_with(f"/repositories/{repo_id}",
                                "Queued.  New findings appear on this repository when it is done."))
+
+
+def _package_use_finding(db, user, finding_id: int):
+    """The finding, or 404.  Out of scope and absent look the same."""
+    row = rbac.visible_finding(db, user, finding_id)
+    if row is not None and row.out_of_scope and not rbac.can(user, "repo.scope"):
+        row = None
+    if row is None or not row.repository:
+        raise HTTPException(status_code=404, detail="No such finding.")
+    return row
+
+
+@router.post("/findings/{finding_id}/package-use")
+async def package_use_start(finding_id: int, request: Request,
+                            user: User = Depends(current_user)):
+    """Check whether a package is used on this finding's branch.
+
+    The repository and branch come from the finding, never from the request,
+    so nobody can point this at code they cannot see.  Saves nothing.
+    """
+    await check_csrf(request)
+    rbac.require(user, "repo.read")
+
+    from fastapi.responses import JSONResponse
+
+    from app.core import ai, package_use
+    from app.core.models import Repository
+
+    # Three short fields.  Refuse anything bigger before reading it.
+    length = request.headers.get("content-length", "")
+    if not length.isdigit() or int(length) > 4096:
+        return JSONResponse({"error": "Send a package name."}, status_code=413)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = None
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "Send a package name."}, status_code=400)
+    try:
+        name, version, ecosystem = package_use.clean(
+            str(body.get("package") or ""), str(body.get("version") or ""),
+            str(body.get("ecosystem") or ""))
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+    with session_scope() as db:
+        row = _package_use_finding(db, user, finding_id)
+        repo = db.get(Repository, row.repo_id) if row.repo_id else None
+        branch = row.branch or (repo.default_branch if repo is not None else "") or ""
+        cfg = ai.config(db)
+        with_ai = (bool(body.get("ai")) and rbac.can(user, "finding.validate")
+                   and ai.enabled(cfg) and not ai.missing(cfg))
+        if not package_use.allow(user.username):
+            return JSONResponse({"error": "That is a lot of checks.  Wait a few "
+                                          "minutes and try again."}, status_code=429)
+        record(db, "finding.package_use", actor=user.username,
+               target=f"{row.repository} {branch}".strip(),
+               detail=f"{name} {version}".strip() + (" with AI" if with_ai else ""),
+               source_ip=client_ip(request))
+        token = package_use.start(
+            username=user.username, finding_id=finding_id,
+            connection=row.connection or "", repository=row.repository,
+            branch=branch, name=name, version=version, ecosystem=ecosystem,
+            with_ai=with_ai)
+    return JSONResponse({"token": token}, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/findings/{finding_id}/package-use/{token}")
+def package_use_status(finding_id: int, token: str,
+                       user: User = Depends(current_user)):
+    rbac.require(user, "repo.read")
+
+    from fastapi.responses import JSONResponse
+
+    from app.core import package_use
+
+    with session_scope() as db:
+        _package_use_finding(db, user, finding_id)
+    job = package_use.status(token[:64], user.username, finding_id)
+    if job is None:
+        return JSONResponse({"error": "That check is gone.  Run it again."},
+                            status_code=404, headers={"Cache-Control": "no-store"})
+    return JSONResponse(job, headers={"Cache-Control": "no-store"})
