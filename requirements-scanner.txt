@@ -4,10 +4,10 @@
 # things very tightly, and it does not need to agree with the web app about
 # any of them.
 #
-#     Last reviewed: 26 August 2026
+#     Last reviewed: 4 December 2026
 
 # Static analysis.  Command injection, SQL injection, XSS, unsafe calls.
-semgrep==1.175.0
+semgrep==1.188.0
 
 # A second opinion on secrets.  It hashes what it finds rather than handing
 # the value over, so we use it to corroborate rather than to report.

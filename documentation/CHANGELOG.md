@@ -6,6 +6,11 @@ moved.
 
 ## 2026-12-04
 
+**Newer semgrep and pip in the image.**  semgrep moves from 1.175.0 to 1.188.0
+and pip to 26.3 in all three virtual environments, which clears the open
+advisories against PyJWT, opentelemetry-api and pip in the scanner tools.  The
+same scan run before and after reported the same code findings.
+
 **Check whether a package is used, from any finding.**  Every finding page has
 a Reachability checker button.  Type a package name, with or without a
 version, and it reads that finding's repository and branch and answers one

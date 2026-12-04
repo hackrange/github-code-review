@@ -33,6 +33,9 @@ COPY requirements.txt requirements-scanner.txt requirements-dast.txt ./
 RUN python3 -m pip wheel --wheel-dir /wheels/app -r requirements.txt \
  && python3 -m pip wheel --wheel-dir /wheels/scanner -r requirements-scanner.txt \
  && python3 -m pip wheel --wheel-dir /wheels/dast -r requirements-dast.txt
+# A current pip for the three venvs.  The one Ubuntu's venv ships lags.
+ARG PIP_VERSION=26.3
+RUN python3 -m pip wheel --no-deps --wheel-dir /wheels/pip "pip==${PIP_VERSION}"
 
 # ==============================================================================
 # Stage 2, the image that runs
@@ -223,12 +226,15 @@ RUN set -eux; \
 COPY --from=builder /wheels /wheels
 COPY requirements.txt requirements-scanner.txt requirements-dast.txt /tmp/
 RUN python3 -m venv /opt/gcr/venv \
+    && /opt/gcr/venv/bin/python -m pip install --no-index --find-links=/wheels/pip --upgrade pip \
     && /opt/gcr/venv/bin/pip install --no-index --find-links=/wheels/app \
            -r /tmp/requirements.txt \
     && python3 -m venv /opt/gcr/scanner-venv \
+    && /opt/gcr/scanner-venv/bin/python -m pip install --no-index --find-links=/wheels/pip --upgrade pip \
     && /opt/gcr/scanner-venv/bin/pip install --no-index --find-links=/wheels/scanner \
            -r /tmp/requirements-scanner.txt \
     && python3 -m venv /opt/gcr/dast-venv \
+    && /opt/gcr/dast-venv/bin/python -m pip install --no-index --find-links=/wheels/pip --upgrade pip \
     && /opt/gcr/dast-venv/bin/pip install --no-index --find-links=/wheels/dast \
            -r /tmp/requirements-dast.txt \
     && ln -sf /opt/gcr/dast-venv/bin/wapiti /usr/local/bin/wapiti \
