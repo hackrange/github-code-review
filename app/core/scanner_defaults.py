@@ -390,6 +390,9 @@ TEMPLATE = {
                 # default only public registry addresses are reached.
                 "allow_private_registries": False,
                 "contents_max_mb": 512,
+                # Which distribution packages the image's start command links,
+                # read from the base image's binaries.  Graded per package.
+                "os_reachability": True,
                 "contents_max_images": 3,
             },
             "vulnerabilities": {

@@ -26,7 +26,7 @@ COLUMNS = (Finding.id, Finding.kind, Finding.severity, Finding.repository,
            Finding.engines, Finding.package_name, Finding.package_source,
            Finding.package_version, Finding.fixed_in, Finding.manifest_path,
            Finding.image_ref, Finding.known_exploited, Finding.vulnerability_id,
-           Finding.cvss_score, Finding.risk_score, Finding.title)
+           Finding.cvss_score, Finding.risk_score, Finding.title, Finding.reachability)
 
 
 def _base(query):
@@ -108,6 +108,10 @@ def _dependency(rows: list, out: dict) -> None:
             act.detail = (f"clears {len(act.members)} advisories with a fix in the image's own "
                           f"distribution (highest: {top.package_name} {top.vulnerability_id}"
                           + (f", CVSS {top.cvss_score}" if top.cvss_score is not None else "") + ")")
+            runs = sum(1 for r in act.members if r.reachability == "reachable")
+            idle = sum(1 for r in act.members if r.reachability == "unlikely")
+            if runs or idle:
+                act.detail += f"; {runs} in code the image runs, {idle} in code it does not"
         elif act.kind == "upgrade":
             fixes = sorted({(r.fixed_in or "").split(",")[0].strip() for r in act.members} - {""},
                            key=_version_key)

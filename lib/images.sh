@@ -197,7 +197,7 @@ PY
 # built.  A pull that fails is a warning and an empty list: a base image behind
 # a private registry nobody gave us a credential for is not a scan failure.
 images_vulns() {
-  local ref="$1" full_name="$2" dockerfile="${3:-}" upgraded="${4:-false}"
+  local ref="$1" full_name="$2" dockerfile="${3:-}" upgraded="${4:-false}" dir="${5:-}"
   have_cmd grype || { log_debug "grype not installed, skipping images"; echo '[]'; return 0; }
 
   local out; out=$(tmp_file image_grype)
@@ -212,8 +212,34 @@ images_vulns() {
   # The same shape vulns_grype produces, so everything downstream, the merge,
   # the threat intel and the report, treats these as what they are: dependency
   # findings that happen to live in a layer rather than a manifest.
-  _images_grype_rows "$out" "$ref" "$dockerfile" "${upgraded:-false}" "grype-image" \
-    "shipped in the image $ref, which the application source says nothing about"
+  local rows; rows=$(_images_grype_rows "$out" "$ref" "$dockerfile" "${upgraded:-false}" "grype-image" \
+    "shipped in the image $ref, which the application source says nothing about")
+  images_os_reach "$rows" "$ref" "$dir" "$dockerfile"
+}
+
+# images_os_reach <rows> <ref> <checkout> <dockerfile> -> the rows, with a
+# reachability verdict on each distribution package the image's start command
+# links or cannot.  Any failure returns the rows as they were.
+images_os_reach() {
+  local rows="$1" ref="$2" dir="$3" dockerfile="$4"
+  if [[ -z "$dir" ]] || ! cfg_bool '.scan.images.os_reachability' true; then
+    printf '%s' "$rows"; return 0
+  fi
+  local py; py=$(ghscan_venv_bin python3 2>/dev/null || command -v python3 || true)
+  [[ -n "$py" ]] || { printf '%s' "$rows"; return 0; }
+  local timeout_sec; timeout_sec=$(cfg_num '.scan.images.timeout_sec' 600)
+  local -a flags=()
+  cfg_bool '.scan.images.allow_private_registries' false && flags+=("--allow-private")
+  local rin; rin=$(json_file "$rows" osreach)
+  local got
+  if got=$(timeout "$timeout_sec" "$py" -I "$GHSCAN_HOME/lib/os_reach.py" "$rin" "$ref" "$dir" \
+             "$dockerfile" "${flags[@]}" 2>"$GHSCAN_TMPROOT/osreach.log") \
+      && printf '%s' "$got" | jq -e 'type == "array"' >/dev/null 2>&1; then
+    printf '%s' "$got"
+  else
+    log_debug "os reachability for $ref: $(tail -1 "$GHSCAN_TMPROOT/osreach.log" 2>/dev/null)"
+    printf '%s' "$rows"
+  fi
 }
 
 # _images_grype_rows <grype json> <image> <dockerfile> <upgraded> <source> <reason>
@@ -294,7 +320,7 @@ images_scan() {
     [[ -n "$ref" ]] || continue
     log_debug "[$full_name] reading image $ref"
     part=$(tmp_file image_part)
-    images_vulns "$ref" "$full_name" "$dockerfile" "$upgraded" > "$part"
+    images_vulns "$ref" "$full_name" "$dockerfile" "$upgraded" "$dir" > "$part"
     jq -s -c 'add' "$acc" "$part" > "$acc.new" 2>/dev/null && mv "$acc.new" "$acc"
   done < <(printf '%s' "$found" | jq -r '.[] | [.ref, .dockerfile, (.upgraded // false)] | @tsv')
 
