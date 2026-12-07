@@ -1013,6 +1013,10 @@ derive_secret_facts() {
           public_key: ($pk != ""),
           public_key_type: $pk,
           url_stand_in: ($s | url_stand_in($pp)),
+          # Minified code such as o=a.keytipId,s=a.ariaDescribedBy: the rule takes
+          # the comma as an assignment and the next statement as the value.
+          code_expression: ((.detector // "") == "generic-api-key"
+            and ($s | test("^[A-Za-z_$][A-Za-z0-9_$]*=[A-Za-z_$][A-Za-z0-9_$]*([.][A-Za-z_$][A-Za-z0-9_$]*)+$"))),
           # The value is the next key in a JSON object.  See _object_key_neighbor.
           object_key: $objkey,
           # A Mule element id or Anypoint path id.  See _mule_identifier.

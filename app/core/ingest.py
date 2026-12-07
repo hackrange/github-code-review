@@ -906,6 +906,11 @@ def _set_aside_placeholders(session, document, seen_at, seen_fingerprints) -> in
          "it is the name of the next entry in a JSON object, not a value.  "
          "The entry before it ends in a word like API, and the rule read the "
          "comma between them as an equals sign"),
+        ("code_expression",
+         "it is a line of code, one name assigned from another such as "
+         "s=a.ariaDescribedBy, not a value.  The name before it holds a word "
+         "like key, and the rule read the comma between them as an equals "
+         "sign"),
         ("mule_doc_id",
          "it is a Mule Studio element id, the doc:id that names a step in a "
          "flow.  Every place it appears in the file it is a doc:id, and an "

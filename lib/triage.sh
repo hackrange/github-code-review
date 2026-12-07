@@ -440,6 +440,8 @@ triage_findings() {
         # The next name in a JSON object, read as a value because the entry
         # before it ended in a keyword and the rule takes a comma as an =.
         | ($f.object_key // false) as $objkey
+        # The next statement of minified code, such as s=a.ariaDescribedBy.
+        | ($f.code_expression // false) as $codexpr
         # A Mule Studio doc:id, or an org or environment id in an Anypoint URL.
         | ($f.mule_identifier // "") as $muleid
         | ($muleid != "") as $docid
@@ -465,7 +467,7 @@ triage_findings() {
         | ($f.named_digest // false) as $ndigest
 
         | (if $f.verified then "confirmed"
-           elif $pat_hit or $too_uniform or $jwt_stub or $digest or $ndigest or $pubkey or $url_stub or $objkey or $docid then "placeholder"
+           elif $pat_hit or $too_uniform or $jwt_stub or $digest or $ndigest or $pubkey or $url_stub or $objkey or $codexpr or $docid then "placeholder"
            elif $too_short or ($low_entropy and ($tri.drop_unverified_below_entropy // true)) then "placeholder"
            elif $noisy_path then "low"
            else "probable" end) as $verdict
@@ -478,6 +480,7 @@ triage_findings() {
               elif $ndigest then "key_fingerprint_or_checksum"
               elif $pubkey then "public_key"
               elif $objkey then "json_object_key"
+              elif $codexpr then "code_expression"
               elif $docid then "mule_identifier"
               elif ($f.mule_ciphertext // false) then "encrypted_value"
               elif $verdict == "placeholder" then "placeholder_or_test_value"
@@ -499,6 +502,7 @@ triage_findings() {
               elif $ndigest then "a key fingerprint or checksum, which names a key or a file and opens nothing"
               elif $pubkey then "a \($f.public_key_type) public key, which is meant to be shared and opens nothing"
               elif $objkey then "the next key in a JSON object, read as a value because the entry before it ends in a keyword"
+              elif $codexpr then "a line of code, a name assigned from another name, read as a value because the rule takes a comma as an equals sign"
               elif $muleid == "doc_id" then "a Mule Studio element id, doc:id, which names a step in a flow"
               elif $docid then "an Anypoint organization or environment id, part of an Anypoint URL"
               elif ($f.mule_ciphertext // false) and ($f.mule_key_location // "") != "" then
@@ -523,6 +527,7 @@ triage_findings() {
               public_key: $pubkey,
               url_stand_in: $url_stub,
               object_key: $objkey,
+              code_expression: $codexpr,
               mule_doc_id: ($muleid == "doc_id"),
               anypoint_path_id: ($muleid == "anypoint_path"),
               non_production_path: $noisy_path
