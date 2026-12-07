@@ -102,7 +102,9 @@ description = "Hardcoded password assigned to a variable"
 # 520 one-flow state handles beside it were all critical.  Backslashes are
 # allowed before either quote now, and passcode is a password: it is what
 # Okta's sign-in API calls the field.
-regex = '''(?i)\b[a-z_]*(?:pass(?:word|wd|code)?|pwd|secret|passphrase)\\*["']?\s*(?::=|=>|[:=])\s*\\*["']((?:[^"'\n\\]|\\[^"'\n]){8,128})\\*["']'''
+# A bare "pass" needs a name boundary in front (db_pass, smtpPass), so bypass
+# and compass are not passwords.  The longer words keep matching anywhere.
+regex = '''\b(?:(?i:[a-z_]*(?:password|passwd|passcode|pwd|secret|passphrase))|(?i:(?:[a-z_]*_)?pass)|[a-zA-Z][a-zA-Z0-9]*Pass)\\*["']?\s*(?::=|=>|[:=])\s*\\*["']((?:[^"'\n\\]|\\[^"'\n]){8,128})\\*["']'''
 secretGroup = 1
 # Lowered from 3.0, which was measured to be filtering the wrong things.  A
 # password a person chose is low entropy by nature: "Passw0rd!" scores 2.95 and

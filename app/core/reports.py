@@ -52,6 +52,8 @@ CSV_COLUMNS = [
     # reader that goes by name gets the one answer this file could not give
     # about the most common kind of finding in it.
     "declared_in",
+    # Why it was kept, set aside or regraded, and what read it.  Appended.
+    "triage", "triage_reason", "demoted_from", "engines", "confidence", "scanned_head",
 ]
 
 # What turns a cell into a program.
@@ -89,6 +91,12 @@ def _iso(value) -> str:
 
 def _enum(value) -> str:
     return getattr(value, "value", value) or ""
+
+
+def _demoted_from(finding) -> str:
+    """The engine's grade, when this organization's grade differs from it."""
+    engine = (finding.engine_severity or "").lower()
+    return engine if engine and engine != _enum(finding.severity) else ""
 
 
 def reportable(session) -> list:
@@ -201,6 +209,14 @@ def repo_facts(session, findings) -> dict:
         fact["inherited"] = sorted(
             name for field, name in ASSET_FIELDS.items()
             if (said.get(field) or {}).get("from") == "connection")
+        # Which commit each branch was on when it was last scanned.  Kept apart
+        # from the asset answers, which go out as they are.
+        try:
+            heads = json.loads(row.branch_heads or "{}")
+        except (ValueError, TypeError):
+            heads = {}
+        fact["_scan"] = {"heads": heads if isinstance(heads, dict) else {},
+                         "at": _iso(row.last_scanned_at)}
         out[row.id] = fact
     return out
 
@@ -280,7 +296,25 @@ def as_dict(finding: Finding, facts: dict = None) -> dict:
             "likelihood_reason": finding.likelihood_reason or "",
         },
         # What the code is part of, who answers for it, and what it holds.
-        "asset": (facts or {}).get(finding.repo_id) or _nothing_known(),
+        "asset": {k: v for k, v in ((facts or {}).get(finding.repo_id)
+                                    or _nothing_known()).items() if not k.startswith("_")},
+        # Why it was kept, set aside or regraded, so a reader can argue with it.
+        "triage": {
+            "verdict": finding.triage or "",
+            "reason": finding.triage_reason or "",
+            "demoted_from": _demoted_from(finding),
+        },
+        "engines": [e.strip() for e in (finding.engines or "").split(",") if e.strip()],
+        "confidence": finding.confidence or "",
+        # The line the engine matched, masked by the scanner.
+        "matched": (finding.snippet or "")[:300],
+        # The commit the branch was on when it was last scanned, for rows that
+        # carry no commit of their own.
+        "scanned": {
+            "head": (((facts or {}).get(finding.repo_id) or {}).get("_scan") or {})
+            .get("heads", {}).get(finding.branch or "", "") or "",
+            "at": (((facts or {}).get(finding.repo_id) or {}).get("_scan") or {}).get("at", ""),
+        },
     }
 
     if _enum(finding.kind) == "credential":
@@ -375,10 +409,10 @@ def as_row(finding: Finding, facts: dict = None) -> dict:
         "fixed_in": finding.fixed_in or "",
         "reachability": finding.reachability or "",
         "image": finding.image_ref or "",
+        "malicious": (finding.malicious_signal or "") if finding.malicious else "",
         "cwe": finding.cwe or "",
         "owasp": finding.owasp or "",
         "secret_preview": finding.secret_preview or "",
-        "snippet": finding.snippet or "",
         # The line the engine matched, masked by the scanner.  Without it a
         # reader has the address of a finding and not the thing itself, which
         # for a rule like a mutable action tag means opening the file to learn
@@ -404,6 +438,12 @@ def as_row(finding: Finding, facts: dict = None) -> dict:
         "holds": " | ".join(asset["holds"]),
         "visibility": asset["visibility"],
         "declared_in": finding.manifest_path or "",
+        "triage": finding.triage or "",
+        "triage_reason": (finding.triage_reason or "").replace("\n", " ").strip(),
+        "demoted_from": _demoted_from(finding),
+        "engines": finding.engines or "",
+        "confidence": finding.confidence or "",
+        "scanned_head": ((asset.get("_scan") or {}).get("heads") or {}).get(finding.branch or "", ""),
     }
 
 

@@ -43,6 +43,8 @@ THIRD_PARTY_PATHS = [
     (r"phpmailer|swiftmailer|tcpdf|fpdf|jquery|bootstrap",            "a vendored library"),
     (r"\.min\.(js|css)$",                                             "a minified asset"),
     (r"(^|/)(tests?|spec|fixtures?|__tests__)(/|$)",                  "test material"),
+    (r"(_test|\.test|_spec|\.spec)\.[a-z0-9]+$",                     "test material"),
+    (r"(^|/)(test_[^/]*|[^/]*_tests?|tests?|conftest)\.py$",          "test material"),
     # Python packaging and the Splunk add-on layout.  An add-on built with the
     # Add-on Builder ships its whole runtime inside bin/, so the vendored code
     # outnumbers the written code several times over.
@@ -82,9 +84,23 @@ LIBRARY_BANNER = [
     re.compile(r"(?:^|\n)\s*/\*!\s*[\s*]*(?P<name>[A-Za-z][\w.\- ]{1,40}?)\s+v?\d+\.\d+[^\n]*"
                r"(?:\n[^\n]*){0,12}?\b(?:MIT|BSD|Apache|GPL|MPL)\b", re.I),
 ]
+# "The noVNC Authors" with a license line, the form Go, Chromium and most CNCF
+# projects use.  Only a library when the repository is not that project.
+AUTHORS_BANNER = re.compile(
+    r"Copyright\s*(?:\(c\)|©)?[\s\d,-]*The (?P<name>[\w.\- ]{1,40}?) Authors\b"
+    r"(?=.*(?:Licensed under|governed by)\s+(?:the\s+|an?\s+)?(?:MPL|MIT|BSD|Apache|GPL|LGPL))",
+    re.S | re.I)
 
 
-def _library_banner(source: str) -> str:
+def _root_license(repo_root: str) -> str:
+    for name in ("LICENSE", "LICENSE.txt", "LICENSE.md", "COPYING", "NOTICE", "README.md"):
+        text = _read(os.path.join(repo_root, name)) if repo_root else ""
+        if text:
+            return text[:20000]
+    return ""
+
+
+def _library_banner(source: str, repo_root: str = "") -> str:
     """The library a file's opening comment names, or ""."""
     head = (source or "")[:1500].lstrip()
     # A shebang first, then the comment, the way a node script starts.
@@ -95,7 +111,8 @@ def _library_banner(source: str) -> str:
         head = head.split(">", 1)[-1].lstrip()
     # Only a leading comment counts, in any of the usual forms, and only up to
     # where it closes.
-    match = re.match(r"(?:(?://[^\n]*\n\s*)*)(/\*.*?\*/|<!--.*?-->)", head, re.S)
+    match = re.match(r"(?:(?://[^\n]*\n\s*)*)(/\*.*?\*/|<!--.*?-->)", head, re.S) \
+        or re.match(r"(?://[^\n]*\n)+|(?:#[^\n]*\n)+", head)
     if not match:
         return ""
     comment = head[:match.end()]
@@ -103,6 +120,13 @@ def _library_banner(source: str) -> str:
         found = pattern.search(comment)
         if found:
             return (found.group("name") or "a versioned, licensed library").strip()
+    found = AUTHORS_BANNER.search(comment)
+    if found:
+        name = found.group("name").strip()
+        # The repository's own license naming the same authors makes it theirs.
+        if re.search(r"\bThe %s Authors\b" % re.escape(name), _root_license(repo_root), re.I):
+            return ""
+        return name
     return ""
 
 
@@ -152,14 +176,72 @@ def _header_before(source: str, pattern, line: int) -> bool:
     So: the header has to come first, and the file has to be one that never
     renders a page at all.
     """
-    if HTML_MARKUP.search(source):
+    if _emits_markup(source):
         return False
-    for number, text in enumerate(source.splitlines(), start=1):
+    lines = source.splitlines()
+    for number, text in enumerate(lines, start=1):
         if number >= line:
             break
+        # header( with its argument on the next line.
+        if re.search(r"header\s*\(\s*$", text) and number < len(lines):
+            text = text.rstrip() + lines[number].strip()
         if pattern.search(text):
             return True
     return False
+
+
+PHP_BLOCK = re.compile(r"<\?(?:php\b|=)(.*?)(?:\?>|$)", re.S)
+PHP_OUTPUT = re.compile(r"\b(?:echo|print)\b([^;]*);", re.S)
+
+
+def _emits_markup(source: str) -> bool:
+    """Could this file send a page?  Markup outside PHP, or in what it prints.
+
+    Markup in a string built for something else, like an email body, does not count.
+    """
+    if "<?" not in source:
+        return bool(HTML_MARKUP.search(source))
+    if HTML_MARKUP.search(PHP_BLOCK.sub(" ", source)):
+        return True
+    for block in PHP_BLOCK.finditer(source):
+        code = block.group(1)
+        if block.group(0).startswith("<?="):
+            if HTML_MARKUP.search(code):
+                return True
+            continue
+        for out in PHP_OUTPUT.finditer(code):
+            if HTML_MARKUP.search(out.group(1)):
+                return True
+    return False
+
+CSP_HEADER = re.compile(r"""header\s*\(\s*(["'])Content-Security-Policy\s*:\s*(.*?)\1""", re.I)
+
+
+def _scriptless_csp_before(source: str, line: int) -> bool:
+    """Is a Content-Security-Policy that allows no script at all sent before this line?"""
+    for number, text in enumerate((source or "").splitlines(), start=1):
+        if number >= line:
+            break
+        found = CSP_HEADER.search(text)
+        if not found:
+            continue
+        policy = {}
+        for part in found.group(2).split(";"):
+            words = part.split()
+            if words:
+                policy[words[0].lower()] = [w.lower() for w in words[1:]]
+        granted = [policy[d] for d in ("script-src", "script-src-elem", "script-src-attr")
+                   if d in policy]
+        if any(sources != ["'none'"] for sources in granted):
+            continue
+        if granted or policy.get("default-src") == ["'none'"]:
+            return True
+    return False
+
+
+# Rules about markup reaching a page, which a script-free policy limits.
+CSP_LIMITED = {"gcr-regex-html-sanitizer", "gcr-strip-tags-allowlist"}
+
 
 # Open redirect, by the names each engine gives it.
 REDIRECT_RULES = {"js/server-side-unvalidated-url-redirection", "gcr-open-redirect",
@@ -524,6 +606,91 @@ def _path_checked_before(source: str, variable: str, line: int) -> str:
 
 
 
+HEX_CALLS = ("sha1", "md5", "hash", "hash_hmac", "bin2hex", "crc32", "dechex")
+
+
+LITERAL_DIR_PATH = re.compile(
+    r"""^(?:(?:require|include)(?:_once)?\s*\(?\s*)?(?:__DIR__|dirname\s*\(\s*__(?:DIR|FILE)__\s*(?:,\s*\d+\s*)?\))"""
+    r"""(?:\s*\.\s*(?:'[^'$]*'|"[^"$]*"))+\s*\)?\s*;?$""")
+
+
+def _validated_ternary(source: str, names: set, line: int, repo_root: str) -> str:
+    """$pf = $valid($t) ? $build($t) : '': -> the validator, when it rules out paths."""
+    if len(names) != 1:
+        return ""
+    built = _assignment_before(source, next(iter(names)), line)
+    m = re.match(r"\s*(\$?[\w:\\]+)\s*\(\s*(\$\w+)\s*\)\s*\?\s*(.*?)\s*:\s*(?:''|\"\")\s*;?\s*$", built or "")
+    if not m:
+        return ""
+    check, value, made = m.group(1), m.group(2), m.group(3)
+    # What is built may only use the checked value.
+    if set(re.findall(r"\$[A-Za-z_]\w*", _strip_literals(made))) - {value} - set(
+            re.findall(r"(\$[A-Za-z_]\w*)\s*\(", made)):
+        return ""
+    for arg in re.findall(r"\(\s*([^()]*)\)", made):
+        if arg.strip() and arg.strip() != value:
+            return ""
+    target = check
+    if check.startswith("$"):
+        closure = re.search(re.escape(check) + r"\s*=\s*(?:static\s+)?fn\s*\(\s*[\w?]*\s*(\$\w+)\s*\)"
+                            r"\s*(?::\s*\w+)?\s*=>\s*([\w:\\]+)\s*\(\s*\1\s*\)", source)
+        if not closure:
+            return ""
+        target = closure.group(2)
+    body = _php_functions(repo_root).get(target.split("::")[-1]) if repo_root else None
+    if not body:
+        return ""
+    param = re.search(r"function\s+\w+\s*\(\s*[\w?]*\s*(\$\w+)", _function_header(repo_root, target))
+    found = ANCHORED_PATH_CHECK.search(body)
+    if param and found and found.group("var") == param.group(1) \
+            and _regex_admits_no_path(found.group("body")) \
+            and re.search(r"^\s*\{?\s*return\s+preg_match\b[^;]*;\s*$", body.strip(), re.S):
+        return target.split("\\")[-1]
+    return ""
+
+
+def _drop_hex_calls(expression: str) -> str:
+    """Remove calls whose result is hex digits only: no separator, no dot."""
+    out = expression
+    for _ in range(8):
+        found = re.search(r"\b(%s)\s*\(" % "|".join(HEX_CALLS), out)
+        if not found:
+            break
+        depth, index = 0, found.end() - 1
+        while index < len(out):
+            depth += {"(": 1, ")": -1}.get(out[index], 0)
+            if depth == 0:
+                break
+            index += 1
+        call = out[found.start():index + 1]
+        # The raw form (true as the last argument) is bytes, not hex.
+        if depth or re.search(r",\s*true\s*\)$", call, re.I):
+            break
+        out = out[:found.start()] + " '0' " + out[index + 1:]
+    return out
+
+
+CONSTANT_KEY = r"(?:[A-Z][\w\\]*|self|static)::[A-Z][A-Z0-9_]*"
+
+
+def _constant_key_guard(source: str, variable: str, line: int) -> bool:
+    """Is the value checked to be a key of a class constant before the sink uses it?"""
+    lines = source.splitlines()
+    v = re.escape(variable)
+    guard = r"isset\s*\(\s*%s\s*\[\s*%s\s*\]\s*\)|array_key_exists\s*\(\s*%s\s*,\s*%s\s*\)" \
+        % (CONSTANT_KEY, v, v, CONSTANT_KEY)
+    # On the sink's own line, ahead of it in the same condition.
+    if 0 < line <= len(lines) and re.search(r"(?:%s)\s*&&" % guard, lines[line - 1]):
+        return True
+    # Or refused just before: if (!isset(...)) { exit; }
+    for index in range(max(0, line - 12), max(0, line - 1)):
+        if re.search(r"if\s*\(\s*!\s*(?:%s)" % guard, lines[index]):
+            after = " ".join(lines[index:index + 4])
+            if re.search(r"\b(?:exit|die|return|throw)\b", after):
+                return True
+    return False
+
+
 def _path_component_safe(source: str, variable: str, line: int, hops: int = 2) -> bool:
     """Can this part of a path carry a separator into the sink?
 
@@ -539,9 +706,15 @@ def _path_component_safe(source: str, variable: str, line: int, hops: int = 2) -
         return True
     if hops <= 0:
         return False
+    if _constant_key_guard(source, variable, line):
+        return True
     built = (_destructured_from(source, variable, line)
              or _assignment_before(source, variable, line))
-    if not built or "$_" in built:
+    if not built:
+        return False
+    # A digest of a request value is still only hex.
+    built = _drop_hex_calls(built)
+    if "$_" in built:
         return False
     inner = set(re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", built))
     if not inner:
@@ -1350,10 +1523,64 @@ def _js_response_is_safe(repo_root: str, path: str, source: str, line: int) -> s
 REGEX_ESCAPE = re.compile(r"""\.replace\(\s*/\[[^\]]*\\\]\\\\\]/g\s*,\s*['"]\\\\\$&['"]\s*\)""")
 
 
+def _py_url_scheme_fixed(source: str, line: int) -> str:
+    """urlopen(req) where req = Request(url) and url = f"https://...": -> the scheme."""
+    lines = source.splitlines()
+    if not 0 < line <= len(lines):
+        return ""
+    found = re.search(r"urlopen\(\s*([A-Za-z_]\w*|f?['\"][^'\"]*['\"])", lines[line - 1])
+    if not found:
+        return ""
+    # Only inside the enclosing function.
+    start = next((i for i in range(line - 1, -1, -1) if re.match(r"\s*def\s", lines[i])), 0)
+    scope = lines[start:line - 1]
+    value = found.group(1)
+    for _ in range(3):
+        literal = re.match(r"f?['\"](https?)://", value)
+        if literal:
+            return literal.group(1)
+        if not re.match(r"[A-Za-z_]\w*$", value):
+            return ""
+        assigned = [re.match(r"\s*%s\s*=\s*(.+)$" % re.escape(value), t) for t in scope]
+        assigned = [a.group(1).strip() for a in assigned if a]
+        if len(assigned) != 1:
+            return ""
+        value = assigned[0]
+        request = re.match(r"(?:urllib\.request\.)?Request\(\s*([^,)]+)", value)
+        if request:
+            value = request.group(1).strip()
+    return ""
+
+
+def _js_escaper_function(source: str, name: str) -> bool:
+    """Does the function of this name escape every regex metacharacter?"""
+    body = _function_text(source, name)
+    return bool(body) and bool(REGEX_ESCAPE.search(body))
+
+
 def _js_regexp_fixed(source: str, line: int) -> str:
     text = _line(source, line)
     if REGEX_ESCAPE.search(text):
         return "every piece of the pattern is escaped before it is compiled"
+    # new RegExp('(' + words.map(escapeRegExp).join('|') + ')'): literals, and
+    # parts mapped or passed through a function that escapes them.
+    call = re.search(r"new RegExp\((.*)\)", text)
+    if call:
+        parts = re.split(r"\s*\+\s*", call.group(1).rsplit(",", 1)[0]
+                         if re.search(r",\s*['\"][gimsuy]*['\"]\s*$", call.group(1)) else call.group(1))
+        escapers = set()
+        for part in parts:
+            if STRING_LITERAL.match(part.strip()):
+                continue
+            m = re.match(r"^(?:%s(?:\.%s)*)\.map\(\s*(%s)\s*\)(?:\.join\(\s*(?:'[^']*'|\"[^\"]*\")\s*\))?$"
+                         % (JS_IDENT, JS_IDENT, JS_IDENT), part.strip()) \
+                or re.match(r"^(%s)\(\s*%s\s*\)$" % (JS_IDENT, JS_IDENT), part.strip())
+            if not m:
+                escapers = None
+                break
+            escapers.add(m.group(1))
+        if escapers and all(_js_escaper_function(source, e) for e in escapers):
+            return "every piece of the pattern goes through %s, which escapes it" % ", ".join(sorted(escapers))
     found = re.search(r"new RegExp\(\s*`([^`]*)`", text)
     if not found:
         return ""
@@ -1739,6 +1966,24 @@ def _repo_has_own_csrf(repo_root: str) -> str:
     return ""
 
 
+SYSTEMD_PID1 = re.compile(
+    r"^\s*(?:CMD|ENTRYPOINT)\s+\[?\s*\"?(?:/usr)?/(?:sbin/init|lib/systemd/systemd)\"?\s*[\],]?|"
+    r"^\s*STOPSIGNAL\s+SIGRTMIN\+3\s*$", re.M)
+
+
+def _dockerfile_boots_systemd(repo_root: str, dockerfile: str) -> bool:
+    """Does the image boot systemd as PID 1, which needs root in its own namespace?"""
+    text = _read(os.path.join(repo_root, dockerfile))
+    users = [u.strip() for u in re.findall(r"^\s*USER\s+(\S+)", text, re.M)]
+    return bool(text) and not (users and users[-1] not in ("root", "0")) \
+        and bool(SYSTEMD_PID1.search(text))
+
+
+SYSTEMD_REASON = ("graded low: the image boots systemd as PID 1, which runs as root "
+                  "inside the container's own namespace by design.  Still listed, "
+                  "so whoever runs it can decide where that is acceptable")
+
+
 def _dockerfile_drops_root(repo_root: str, dockerfile: str) -> str:
     """-> who the container's programs run as, when it is not root, or empty.
 
@@ -1846,6 +2091,77 @@ def _assignment_before(source: str, variable: str, line: int) -> str:
             follow += 1
         return collected
     return ""
+
+
+def _assignments_before(source: str, variable: str, line: int):
+    """Every value assigned to the variable before the line, or None if one cannot be read."""
+    pattern = re.compile(r"(?<![\w$])" + re.escape(variable) + r"\s*[.+\-*/]?=(?![=>])\s*([^;]*);")
+    before = "\n".join(source.splitlines()[:max(0, line - 1)])
+    if re.search(r"\bas\s+(?:\$\w+\s*=>\s*)?&?" + re.escape(variable) + r"\b", before) \
+            or re.search(r"&\s*" + re.escape(variable) + r"\b|list\s*\([^)]*" + re.escape(variable)
+                         + r"\b|\[[^\]]*" + re.escape(variable) + r"\s*[,\]][^\]]*\]\s*=(?!=)", before):
+        return None
+    return [m.group(1) for m in pattern.finditer(before)]
+
+
+SQL_LITERAL = re.compile(r"""^\s*(?:'(?:[^'\\]|\\.)*'|"[^"$\\]*"|\[\s*\])\s*$""")
+
+
+def _literal_only_list(source: str, variable: str, line: int) -> bool:
+    """Is every element ever put into this array a fixed string?"""
+    before = "\n".join(source.splitlines()[:max(0, line - 1)])
+    v = re.escape(variable)
+    if re.search(v + r"\s*\[\s*[^\]\s]", before) and re.search(v + r"\s*\[[^\]]+\]\s*=(?!=)", before):
+        return False
+    if re.search(r"array_(?:push|unshift|merge|splice)\s*\(\s*" + v + r"\b|&\s*" + v + r"\b", before):
+        return False
+    pushed = re.findall(r"(?<![\w$])" + v + r"\s*\[\s*\]\s*=\s*([^;]*);", before)
+    whole = re.findall(r"(?<![\w$])" + v + r"\s*=(?![=>])\s*([^;]*);", before)
+    return bool(pushed or whole) and all(SQL_LITERAL.match(x) for x in pushed + whole)
+
+
+def _sql_value_safe(source: str, variable: str, line: int, hops: int, seen, used: set) -> bool:
+    """Does every assignment give this variable a number or fixed SQL only?"""
+    if variable in SUPERGLOBALS:
+        return False
+    found = _assignments_before(source, variable, line)
+    if not found:
+        return False
+    for expression in found:
+        e = expression
+        for m in list(re.finditer(r"\bimplode\s*\(\s*('[^'\\]*'|\"[^\"\\$]*\")\s*,\s*"
+                                  r"(\$[A-Za-z_]\w*)\s*\)", e)):
+            if _literal_only_list(source, m.group(2), line):
+                e = e.replace(m.group(0), " ")
+                used.add("implode")
+        # Literals first, so a ? inside SQL is not read as a ternary.
+        e = _drop_numeric_casts(_drop_ternary_conditions(_strip_literals(e)))
+        changed = True
+        while changed:
+            e, changed = _drop_call(e, NUMERIC_CALLS)
+        e = re.sub(r"\b(?:min|max)\s*\(", "(", e)
+        names = set(re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", e))
+        # Anything but numbers, operators and the names traced below is unknown.
+        if re.search(r"[A-Za-z_\[\]{}]", re.sub(r"\$[A-Za-z_][A-Za-z0-9_]*", " ", e)):
+            return False
+        for name in names - seen:
+            if hops <= 0 or not _sql_value_safe(source, name, line, hops - 1, seen | {name}, used):
+                return False
+    return True
+
+
+def _every_assignment_clean(source: str, variable: str, line: int, escapers) -> bool:
+    """Is every value assigned to this variable before the line escaped or a number?"""
+    pattern = re.compile(r"(?<![\w$])" + re.escape(variable) + r"\s*[.+\-*/]?=(?![=>])\s*([^;]*);")
+    before = "\n".join(source.splitlines()[:max(0, line - 1)])
+    found = [m.group(1) for m in pattern.finditer(before)]
+    # Passed by reference, a loop variable or set by list(): not followed, so not clean.
+    if re.search(r"\bas\s+(?:\$\w+\s*=>\s*)?&?" + re.escape(variable) + r"\b", before) \
+            or re.search(r"&\s*" + re.escape(variable) + r"\b|list\s*\([^)]*" + re.escape(variable)
+                 + r"\b|\[[^\]]*" + re.escape(variable) + r"\s*[,\]][^\]]*\]\s*=(?!=)", before):
+        return False
+    return bool(found) and all(
+        value.strip() and _unescaped_values("echo " + value, escapers) == [] for value in found)
 
 
 # What to take out before asking whether anything unsafe is left.  Removing the
@@ -2250,6 +2566,62 @@ def _repo_escapers(repo_root: str, limit: int = 4000) -> frozenset:
     return _escaper_wrappers(sources)
 
 
+_PHP_FUNCTIONS: dict = {}
+_PHP_HEADERS: dict = {}
+
+
+def _function_header(repo_root: str, name: str) -> str:
+    _php_functions(repo_root)
+    return _PHP_HEADERS.get(repo_root, {}).get(name.split("::")[-1]) or ""
+
+
+def _php_functions(repo_root: str, limit: int = 4000) -> dict:
+    """Name to body of every PHP function in the repository, read once."""
+    if repo_root in _PHP_FUNCTIONS:
+        return _PHP_FUNCTIONS[repo_root]
+    found, heads, seen = {}, {}, 0
+    if repo_root and os.path.isdir(repo_root):
+        for folder, directories, files in os.walk(repo_root):
+            directories[:] = [d for d in directories if d not in SKIP_DIRECTORIES]
+            for name in files:
+                if not name.endswith(PHP_SUFFIXES):
+                    continue
+                seen += 1
+                full = os.path.join(folder, name)
+                try:
+                    if seen > limit or os.path.getsize(full) > 600000:
+                        continue
+                except OSError:
+                    continue
+                text = _read(full)
+                for head in FUNCTION_HEAD.finditer(text):
+                    body = _function_body(text, head.end() - 1)
+                    # Two functions of one name: keep neither, a guess is worse.
+                    found[head.group(1)] = None if head.group(1) in found else body
+                    heads[head.group(1)] = head.group(0)
+    _PHP_FUNCTIONS[repo_root] = found
+    _PHP_HEADERS[repo_root] = heads
+    return found
+
+
+# A string holding the formula characters, and a quote put in front of a cell.
+FORMULA_CHARS = re.compile(r"""["'][^"'\n]*[=+@-][^"'\n]*[=+@-][^"'\n]*[=+@-][^"'\n]*["']""")
+CELL_PREFIX = re.compile(r""""'"|'\\''|"\\t"|chr\(\s*39\s*\)""")
+
+
+def _csv_neutralized(repo_root: str, matched: str) -> str:
+    """-> the helper that neutralizes the row written, or ""."""
+    bodies = _php_functions(repo_root)
+    for call in re.finditer(r"(?:[A-Za-z_][\w\\]*::|->)?([A-Za-z_]\w*)\s*\(", matched):
+        name = call.group(1)
+        if name in ("fputcsv", "array", "implode", "array_values"):
+            continue
+        body = bodies.get(name)
+        if body and FORMULA_CHARS.search(body) and CELL_PREFIX.search(body):
+            return name
+    return ""
+
+
 # --- a credential that ships with the product --------------------------------
 #
 # Reporting this as "bcrypt hash detected" describes what was matched and not
@@ -2484,7 +2856,7 @@ def _documentation_demotion(path: str):
 
 
 def judge(rule: str, path: str, matched: str, source: str, line: int = 0,
-          muted: tuple = (), escapers=BASE_ESCAPERS) -> tuple:
+          muted: tuple = (), escapers=BASE_ESCAPERS, repo_root: str = "") -> tuple:
     """-> (verdict, reason, which rule decided).  Conservative by construction."""
     if rule in muted:
         return (ADVISORY,
@@ -2496,7 +2868,7 @@ def judge(rule: str, path: str, matched: str, source: str, line: int = 0,
         if re.search(pattern, path, re.I):
             return THIRD_PARTY, f"in {why}", "third-party-path"
 
-    library = _library_banner(source)
+    library = _library_banner(source, repo_root)
     if library:
         return (THIRD_PARTY,
                 f"in a copy of {library}, which the file's opening comment names",
@@ -2548,7 +2920,15 @@ def judge(rule: str, path: str, matched: str, source: str, line: int = 0,
                 if variable in SUPERGLOBALS:
                     break
                 origin = _assignment_before(source or "", variable, line)
-                if origin and _unescaped_values("echo " + origin, escapers) == []:
+                left = _unescaped_values("echo " + origin, escapers) if origin else None
+                if left == []:
+                    traced.append(variable)
+                    continue
+                # One more hop, where every assignment of every name left over
+                # has to be escaped or a number.
+                if left and all(name not in SUPERGLOBALS
+                                and _every_assignment_clean(source or "", name, line, escapers)
+                                for name in left):
                     traced.append(variable)
                     continue
                 break
@@ -2571,10 +2951,21 @@ def judge(rule: str, path: str, matched: str, source: str, line: int = 0,
                     "so the request chooses which entry and never what is in "
                     "it",
                     "literal-path-table")
+        # require __DIR__ . '/../x.php': a fixed file next to this one.
+        if not names and LITERAL_DIR_PATH.search(text):
+            return (NOT_APPLICABLE,
+                    "the path is this file's own folder and fixed text, so nothing "
+                    "outside chooses it", "literal-path")
         # Every part of a joined path has to be accounted for.  One checked
         # component beside one unchecked one is not a safe path, and clearing
         # on the first safe one is how this rule would hide a traversal.
         if names and not (names & set(SUPERGLOBALS)):
+            checked = _validated_ternary(source or "", names, line, repo_root)
+            if checked:
+                return (NOT_APPLICABLE,
+                        "the path is only built after %s() accepts the value, and "
+                        "that check is a pattern anchored at both ends that admits "
+                        "no separator" % checked, "validated-path")
             if all(_path_component_safe(source or "", name, line)
                    for name in names):
                 return (NOT_APPLICABLE,
@@ -2647,6 +3038,42 @@ def judge(rule: str, path: str, matched: str, source: str, line: int = 0,
                         "this response; nothing is written back anywhere, so "
                         "there is nothing to mass assign",
                         "fresh-object-serialized")
+
+    if rule == "openssl-decrypt-validate":
+        found = re.search(r"(\$\w+)\s*=\s*openssl_decrypt\s*\(", _line(source, line))
+        if found:
+            v = re.escape(found.group(1))
+            after = "\n".join((source or "").splitlines()[line - 1:line + 3])
+            if re.search(r"%s\s*[!=]==\s*false\b|\bfalse\s*[!=]==\s*%s" % (v, v), after):
+                return (NOT_APPLICABLE,
+                        "the result is compared to false right after, so a failed "
+                        "decryption is handled", "decrypt-checked")
+
+    if rule == "insufficient-postmessage-origin-validation":
+        head = re.search(r"addEventListener\(\s*['\"]message['\"]\s*,\s*(?:function\s*\w*\s*\(\s*(%s)\s*\)"
+                         r"|\(?\s*(%s)\s*\)?\s*=>)\s*\{" % (JS_IDENT, JS_IDENT), _line(source, line))
+        if head:
+            param = re.escape(head.group(1) or head.group(2))
+            rest = (source or "").splitlines()[line:line + 3]
+            first = next((t for t in rest if t.strip() and not t.strip().startswith("//")), "")
+            if re.match(r"\s*if\s*\(\s*%s\.origin\s*!==?\s*[\w.]+[^)]*\)\s*\{?\s*return\b" % param, first) \
+                    and not re.search(r"['\"]\*['\"]", first):
+                return (NOT_APPLICABLE,
+                        "the handler returns first thing unless the message comes "
+                        "from an exact origin", "postmessage-origin-checked")
+
+    if rule.startswith("sqlalchemy-") and not re.search(r"^\s*(?:from|import)\s+sqlalchemy\b",
+                                                         source or "", re.M):
+        return (NOT_APPLICABLE,
+                "this file never imports SQLAlchemy; it is a plain database cursor "
+                "with its own placeholders", "no-sqlalchemy-here")
+
+    if rule == "dynamic-urllib-use-detected":
+        fixed = _py_url_scheme_fixed(source or "", line)
+        if fixed:
+            return (NOT_APPLICABLE,
+                    "the address starts with a fixed %s:// scheme, so it cannot be "
+                    "turned into a file:// read" % fixed, "fixed-url-scheme")
 
     if rule == "detect-non-literal-regexp":
         fixed = _js_regexp_fixed(source, line)
@@ -2793,6 +3220,26 @@ def judge(rule: str, path: str, matched: str, source: str, line: int = 0,
                             "placeholders, so the statement gets question "
                             "marks and the values are bound separately",
                             "placeholder-list-sql")
+
+    if rule == "tainted-sql-string" and text:
+        names = sorted(set(re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", _strip_literals(text))))
+        used = set()
+        unsafe = [n for n in names
+                  if not _sql_value_safe(source or "", n, line, 2, frozenset([n]), used)]
+        if names and not unsafe:
+            if "implode" in used:
+                return (NOT_APPLICABLE,
+                        "built only from fixed SQL fragments and numbers; values are "
+                        "bound separately",
+                        "literal-fragment-list")
+            return (NOT_APPLICABLE,
+                    "every value spliced in is a number, cast or bounded where it is set",
+                    "numeric-sql")
+        if unsafe and len(unsafe) < len(names):
+            return (REVIEW,
+                    "%s traced to numbers or fixed SQL; %s could not be traced"
+                    % (", ".join(n for n in names if n not in unsafe), ", ".join(unsafe)),
+                    "")
 
     if rule == "tainted-sql-string" and text and not SQL_STATEMENT.search(text):
         return (NOT_APPLICABLE,
@@ -4009,7 +4456,7 @@ def triage(findings: list, repo_root: str, muted=()) -> list:
         matched = _matched_text(source, finding)
         verdict, reason, decided_by = judge(
             rule, relative, matched, source,
-            finding.get("start", {}).get("line", 0), muted, escapers)
+            finding.get("start", {}).get("line", 0), muted, escapers, repo_root)
 
         # Before anything else: is this a file that runs at all.
         #
@@ -4046,6 +4493,14 @@ def triage(findings: list, repo_root: str, muted=()) -> list:
                 verdict = NOT_APPLICABLE
                 reason = no_secret
                 decided_by = "logger-logs-no-secret"
+
+        if verdict == REVIEW and rule == "gcr-csv-formula-injection":
+            helper = _csv_neutralized(repo_root, matched)
+            if helper:
+                verdict = NOT_APPLICABLE
+                reason = (f"the row goes through {helper}(), which puts a quote in front "
+                          "of any cell starting with a formula character")
+                decided_by = "csv-neutralizer"
 
         # A rule for a framework this repository does not use is not a finding
         # about this repository.  Only where nothing stronger has been said:
@@ -4159,6 +4614,13 @@ def triage(findings: list, repo_root: str, muted=()) -> list:
                 "to review")
             finding["triage"]["rule"] = "codeql-connect-guard"
             continue
+        if verdict == REVIEW and rule in ("missing-user", "missing-user-entrypoint") \
+                and not _dockerfile_drops_root(repo_root, relative) \
+                and _dockerfile_boots_systemd(repo_root, relative):
+            finding["triage"]["demote"] = {"severity": "low", "rule": "systemd-pid1"}
+            finding["triage"]["reason"] = SYSTEMD_REASON
+            finding["triage"]["rule"] = "systemd-pid1"
+            continue
         if verdict == REVIEW and rule in ("missing-user", "missing-user-entrypoint"):
             drops = _dockerfile_drops_root(repo_root, relative)
             if drops:
@@ -4249,6 +4711,12 @@ def triage(findings: list, repo_root: str, muted=()) -> list:
             if cleaned:
                 demoted = {"severity": "low", "verdict": REVIEW,
                            "rule": "vhtml-sanitized", "reason": cleaned}
+        if demoted is None and verdict == REVIEW and (rule in XSS_FAMILY or rule in CSP_LIMITED) \
+                and _scriptless_csp_before(source, line_no):
+            demoted = {"severity": "low", "verdict": REVIEW, "rule": "scriptless-csp",
+                       "reason": ("rendered under a Content-Security-Policy that allows no "
+                                  "script; what is left is markup and CSS injection, such as "
+                                  "fake content or image beacons")}
         if demoted is None and verdict == REVIEW and rule == "run-shell-injection":
             demoted = _actions_writer_only_demotion(source, line_no, matched)
         if demoted is None and verdict == REVIEW:
@@ -4263,6 +4731,29 @@ def triage(findings: list, repo_root: str, muted=()) -> list:
     return findings
 
 
+# The same two facts the credential pass needs: named as one, and shaped as one.
+DIGEST_NAME = re.compile(r"(^|[^a-z0-9])(fpr|fingerprint|key_?id|md5|sha(1|224|256|384|512)?(sum)?|"
+                         r"checksum|digest|hash|integrity)s?([^a-z0-9]|$)")
+DIGEST_VALUE = re.compile(r"^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{56}|[0-9a-fA-F]{64}|"
+                          r"[0-9a-fA-F]{96}|[0-9a-fA-F]{128})$")
+
+
+def _dockerfile_named_digest(repo_root: str, row: dict) -> str:
+    """-> the ARG or ENV name, when trivy's secret is a named fingerprint or checksum."""
+    lines = _read(os.path.join(repo_root, str(row.get("file") or ""))).splitlines()
+    n = int(row.get("start_line") or 0)
+    if not 0 < n <= len(lines):
+        return ""
+    m = re.match(r"\s*(?:ARG|ENV)\s+([A-Za-z_]\w*)(?:\s*=\s*|\s+)[\"']?([^\"'\s]*)[\"']?\s*$",
+                 lines[n - 1])
+    if not m:
+        return ""
+    name = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", m.group(1)).lower()
+    if DIGEST_NAME.search(name) and DIGEST_VALUE.match(m.group(2)):
+        return m.group(1)
+    return ""
+
+
 def triage_misconfigurations(rows: list, repo_root: str) -> list:
     """The one container check that needs files trivy does not read.
 
@@ -4272,9 +4763,26 @@ def triage_misconfigurations(rows: list, repo_root: str) -> list:
     with the reason, the same as the semgrep rules saying the same thing.
     """
     for row in rows or []:
+        if row.get("rule_id") in ("DS-0031", "DS031") and row.get("triage") == REVIEW:
+            named = _dockerfile_named_digest(repo_root, row)
+            if named and row.get("severity") in ("critical", "high", "medium"):
+                row["engine_severity"] = row.get("engine_severity") or row.get("severity")
+                row["severity"] = "low"
+                row["triage_reason"] = (
+                    "graded low: %s holds a key fingerprint or checksum, which names "
+                    "a key or a file and opens nothing" % named)
+                row["triage_rule"] = "named-digest"
+            continue
         if row.get("rule_id") not in ("DS-0002", "DS002") or row.get("triage") != REVIEW:
             continue
         drops = _dockerfile_drops_root(repo_root, str(row.get("file") or "Dockerfile"))
+        if not drops and row.get("severity") in ("critical", "high", "medium") \
+                and _dockerfile_boots_systemd(repo_root, str(row.get("file") or "Dockerfile")):
+            row["engine_severity"] = row.get("engine_severity") or row.get("severity")
+            row["severity"] = "low"
+            row["triage_reason"] = SYSTEMD_REASON
+            row["triage_rule"] = "systemd-pid1"
+            continue
         if drops and row.get("severity") in ("critical", "high", "medium"):
             row["engine_severity"] = row.get("engine_severity") or row.get("severity")
             row["severity"] = "low"

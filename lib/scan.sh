@@ -153,7 +153,7 @@ scan_one_repo() {
   SBOM_JSON='null'; LICENSE_JSON='null'; POLICY_JSON='null'; VULNS_JSON='[]'
   SBOM_BY_BRANCH_JSON='[]'; ACCESS_JSON='null'
   PULLS_JSON='[]'; CLONE_TRAFFIC_JSON='null'; CODE_FINDINGS_JSON='[]'; CODEQL_UNREAD=''; CODE_RULES_LOADED_JSON='[]'
-  IMAGE_UNREAD=''; IMAGE_FINDINGS_FILE=''; IMAGE_CONTENT_DIRS=()
+  IMAGE_UNREAD=''; IMAGE_FINDINGS_FILE=''; IMAGE_CONTENT_DIRS=(); IMAGE_NOT_PUBLISHED='[]'
   CODE_BRANCHES_READ_JSON='null'; BRANCH_CODE_MANIFEST=''
   MISCONFIG_JSON='[]'; WORKFLOW_JSON='[]'
   # Whether a dynamic pass could ever run here.  null until the question is
@@ -245,6 +245,7 @@ scan_one_repo() {
       --arg code_why "${CODE_PASS_INCOMPLETE:-}" \
       --arg codeql_why "${CODEQL_UNREAD:-}" \
       --arg image_why "${IMAGE_UNREAD:-}" \
+      --argjson image_not_published "${IMAGE_NOT_PUBLISHED:-[]}" \
       --arg secrets_why "${SECRETS_PASS_INCOMPLETE:-}" \
       --arg hist_mb "${HISTORY_VOLUME_MB:-}" \
       --argjson sso "${GHSCAN_SSO_TRUNCATED:-0}" \
@@ -307,6 +308,8 @@ scan_one_repo() {
         # The image the repository publishes could not be read whole.  Only
         # findings that came from inside an image are held open.
         image_unread_reason: (if $image_why == "" then null else $image_why end),
+        # Images named here that another project publishes, and why.
+        images_not_published: $image_not_published,
         # Which engine died, for whoever has to work out afterwards why a
         # repository went quiet.  This file is the only record that survives
         # the run, and it is what the diagnosis was missing.

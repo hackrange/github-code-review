@@ -821,6 +821,44 @@ def _risk_context(repo, connection, reach: dict = None) -> dict:
                 getattr(repo, "full_name", "") or "", 0)}
 
 
+def _set_aside_not_published(session, document, seen_at) -> set:
+    """Findings read out of an image the scanner now knows another project publishes.
+
+    They are waived with the reason, not closed as fixed: nothing was removed.
+    """
+    ids = set()
+    for row in (document.get("images_not_published") or []):
+        if not isinstance(row, dict):
+            continue
+        repo, ref = str(row.get("repository") or ""), str(row.get("ref") or "")
+        if not repo or not ref:
+            continue
+        sentence = ("Read out of %s, which is not this repository's: %s.  "
+                    "It belongs to the project that publishes that image."
+                    % (ref, str(row.get("reason") or "another project publishes it")))[:LONG_TEXT]
+        for finding in (session.query(Finding)
+                        .filter(Finding.repository == repo, Finding.image_ref == ref[:500],
+                                Finding.state != FindingState.FIXED).all()):
+            # Base image packages are their own pass and keep their own rule.
+            if (finding.kind == FindingKind.DEPENDENCY
+                    and PUBLISHED_IMAGE_ENGINE not in str(finding.engines or "")):
+                continue
+            ids.add(finding.id)
+            if finding.triage != "third_party":
+                finding.triage = "third_party"
+                finding.triage_reason = sentence
+            # A person's waiver keeps their reason.
+            if not finding.excepted:
+                finding.excepted = True
+                finding.exception_reason = sentence
+                finding.exception_by = "the triage rules"
+                finding.exception_at = seen_at
+            if finding.state != FindingState.WAIVED:
+                finding.state = FindingState.WAIVED
+                finding.resolved_at = None
+    return ids
+
+
 def _set_aside_placeholders(session, document, seen_at, seen_fingerprints) -> int:
     """Credentials this run read, recognized, and deliberately did not report.
 
@@ -861,6 +899,9 @@ def _set_aside_placeholders(session, document, seen_at, seen_fingerprints) -> in
          "one hash length, and one of several of that same shape in the same "
          "file, which is what a generated report or a lock file looks like and "
          "what a credential never looks like"),
+        ("named_digest",
+         "it is a key fingerprint or checksum, which names a key or a file "
+         "and opens nothing"),
         ("object_key",
          "it is the name of the next entry in a JSON object, not a value.  "
          "The entry before it ends in a word like API, and the rule read the "
@@ -1955,6 +1996,9 @@ def ingest_report(session, report_path: Path, scanned_repos: set = None,
 
     counts["set_aside"] = _set_aside_placeholders(
         session, document, seen_at, seen_fingerprints)
+    not_published = _set_aside_not_published(session, document, seen_at)
+    if not_published:
+        counts["image_not_published"] = len(not_published)
 
     in_scope = scanned_repos if scanned_repos is not None else touched_repos
     withdrawn = set()
@@ -1970,6 +2014,8 @@ def ingest_report(session, report_path: Path, scanned_repos: set = None,
                       scan_scope.rules(session, list(in_scope)).items()
                       if rule.skipped_branches()}
         for finding in stale:
+            if finding.id in not_published:
+                continue
             if finding.kind == FindingKind.CREDENTIAL:
                 if (credential_value(finding.fingerprint), finding.repository) in seen_fingerprints:
                     continue

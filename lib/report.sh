@@ -204,6 +204,12 @@ report_build() {
           [ $repos[] | select((.image_unread_reason // "") != "")
             | {repository: .repository.full_name, reason: .image_unread_reason} ],
 
+        # Images a repository names but another project publishes.  Findings
+        # read from them before are set aside with the reason, not closed.
+        images_not_published:
+          [ $repos[] | .repository.full_name as $r | (.images_not_published // [])[]
+            | . + {repository: $r} ],
+
 
         misconfigurations: ( $iac | sort_by([ -( .severity | rank ), .repository, .file ]) ),
 
@@ -289,6 +295,7 @@ report_build() {
           # the whole reason those findings were held open rather than closed.
           codeql_unread_reason: (.codeql_unread_reason // null),
           image_unread_reason: (.image_unread_reason // null),
+          images_not_published: (.images_not_published // []),
           branches_scanned: .branches_scanned,
           # And every branch that is there, walked or not.  The walked list is
           # narrowed by the quiet branch filter and the per repository cap, so

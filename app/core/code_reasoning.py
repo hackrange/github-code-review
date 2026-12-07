@@ -434,7 +434,7 @@ class Unit:
     """One handler, as the lines that will be sent."""
 
     __slots__ = ("path", "name", "start", "end", "lines", "score", "helpers", "reads",
-                 "model", "extra", "kind", "session")
+                 "model", "extra", "kind", "session", "preamble")
 
     def __init__(self, path: str, name: str, start: int, end: int, lines: list):
         self.path, self.name, self.start, self.end = path, name, start, end
@@ -459,6 +459,8 @@ class Unit:
         # reads, (name, body).  A sign in step trusts what an earlier step
         # left in the session, and neither is wrong when read alone.
         self.session = []
+        # Access checks at the top of a script, above the window sent.
+        self.preamble = ""
 
     @property
     def text(self) -> str:
@@ -574,6 +576,10 @@ def _attach_local(units: list, local: dict) -> None:
 
 
 _PHP_FUNC = re.compile(r"function\s+&?\s*([A-Za-z_]\w*)\s*\([^)]*\)[^{;]*\{")
+_PHP_GUARD = re.compile(
+    r"require(?:Auth|Permission|Admin|Role|Login|Capability)\w*\s*\(|hasPermission\s*\(|"
+    r"current_user_can\s*\(|\bis_admin\s*\(|abort\s*\(\s*40[13]|"
+    r"http_response_code\s*\(\s*40[13]\s*\)\s*;\s*(?:exit|die)", re.I)
 _PHP_TOP_INPUT = re.compile(r"\$_(GET|POST|REQUEST|FILES)\s*\[|\$action\s*===?|"
                             r"case\s+['\"][\w-]+['\"]\s*:")
 
@@ -608,9 +614,15 @@ def _php_units(path: str, text: str, lines: list) -> tuple:
             windows[-1][1] = max(windows[-1][1], b)
         else:
             windows.append([a, b])
+    # The checks a script makes before it reads anything run for every window,
+    # so each window that starts below them is sent with them.
+    first = spots[0] if spots else 0
+    guards = [(n, line) for n, line in enumerate(lines[:max(0, first - 1)], 1)
+              if _PHP_GUARD.search(line) and not any(a <= n <= b for a, b in inside)][:8]
     for a, b in windows[:6]:
         unit = _cut(path, f"script lines {a}-{b}", a, b, lines)
         if unit:
+            unit.preamble = "\n".join(f"{n}: {line}" for n, line in guards if n < a)
             units.append(unit)
     return units, helpers
 
@@ -995,7 +1007,8 @@ def digest_of(unit: Unit) -> str:
                  *(f"{n}\n{b}" for n, b in unit.helpers),
                  *(f"{n}\n{b}" for n, b in unit.extra),
                  *((f"kind:{unit.kind}",) if unit.kind != "handler" else ()),
-                 *(f"session:{n}\n{b}" for n, b in unit.session)):
+                 *(f"session:{n}\n{b}" for n, b in unit.session),
+                 *((f"preamble:{unit.preamble}",) if unit.preamble else ())):
         h.update(part.encode("utf-8", "replace"))
         h.update(b"\0")
     return h.hexdigest()
@@ -1018,6 +1031,9 @@ def prompt_for(batch: list, token: str) -> str:
                               for n, b in unit.helpers)
         if helper_text:
             text += _block(token, "helpers it calls", mask(helper_text))
+        if unit.preamble:
+            text += _block(token, "access checks at the top of the same file, which run before it",
+                           mask(unit.preamble))
         if unit.session:
             text += _block(token, "functions that set or clear the session keys it reads",
                            mask("".join(f"# {n}\n{b[:HELPER_CHARS]}\n" for n, b in unit.session)))

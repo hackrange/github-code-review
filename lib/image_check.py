@@ -723,23 +723,99 @@ def _clean_ref(value) -> str:
     return ref
 
 
-def shipped_refs(repo_dir: str, cap: int = 3):
-    """Images this repository builds and publishes, by literal reference.
+# Images other projects publish, often named in a copy of that project's own
+# compose file.  Pulling one reads their code, not this repository's.
+UPSTREAM_IMAGES = (
+    (re.compile(r"^(ghcr\.io/zulip/|(docker\.io/)?zulip/)", re.I), "Zulip"),
+    (re.compile(r"^(docker\.io/)?getsentry/", re.I), "Sentry"),
+    (re.compile(r"^(docker\.io/)?gitlab/gitlab-(ce|ee)\b", re.I), "GitLab"),
+    (re.compile(r"^(ghcr\.io/mastodon/|(docker\.io/)?tootsuite/)", re.I), "Mastodon"),
+    (re.compile(r"^(docker\.io/)?(mattermost|nextcloud|grafana|bitnami)/", re.I), None),
+)
+HUB = ("docker.io", "index.docker.io", "registry-1.docker.io")
+# Registries whose first path segment is the account on the code host.
 
-    Only where the repository itself says so: a compose service that both
-    builds from the repository and names the image it tags, or a workflow
-    step that pushes a named tag.  A reference with a variable in it is left
-    out rather than guessed, and so is anything under tests or examples.
+
+def _ref_namespace(ref: str):
+    """(registry, namespace) of an image reference, without tag or digest."""
+    name = ref.split("@", 1)[0]
+    parts = name.split("/")
+    if len(parts) > 1 and ("." in parts[0] or ":" in parts[0] or parts[0] == "localhost"):
+        registry, rest = parts[0].lower(), parts[1:]
+    else:
+        registry, rest = "docker.io", parts
+    if registry in HUB and len(rest) == 1:
+        return registry, "library"
+    return registry, (rest[0].lower() if len(rest) > 1 else "")
+
+
+def not_ours(ref: str, owner: str) -> str:
+    """Why this repository could not be the one publishing ref, or ""."""
+    registry, namespace = _ref_namespace(ref)
+    owner = (owner or "").split("/", 1)[0].lower()
+    if owner and namespace == owner:
+        return ""
+    for pattern, project in UPSTREAM_IMAGES:
+        if pattern.search(ref):
+            who = f"{project}'s" if project else "another project's"
+            return (f"{ref} is {who} published image, named in a copy of that "
+                    "project's own compose file, which this repository runs but "
+                    "does not build")
+    if registry in HUB and namespace == "library":
+        return (f"{ref} has no account in its name, so pulling it reads an official "
+                "Docker Hub image, not one this repository can push")
+    # Another account on ghcr or gitlab is still read: a token from here may
+    # push to a sibling organization, and setting real findings aside is worse.
+    return ""
+
+
+def _builds_here(repo_dir: str, compose_dir: str, build) -> str:
+    """Why a compose build section does not build from this checkout, or ""."""
+    if isinstance(build, str):
+        context, dockerfile, inline = build, "Dockerfile", False
+    elif isinstance(build, dict):
+        context = str(build.get("context") or ".")
+        dockerfile = str(build.get("dockerfile") or "Dockerfile")
+        inline = bool(build.get("dockerfile_inline"))
+    else:
+        return ""
+    # A remote context is built from somewhere we cannot see; leave it as it was.
+    if re.match(r"^[a-z][a-z0-9+.-]*://|^git@|^github\.com/", context, re.I):
+        return ""
+    root = os.path.realpath(repo_dir)
+    where = os.path.realpath(os.path.join(compose_dir, context))
+    if where != root and not where.startswith(root + os.sep):
+        return "its build context is outside the repository"
+    if inline:
+        return ""
+    path = os.path.realpath(os.path.join(where, dockerfile))
+    if (path == root or path.startswith(root + os.sep)) and os.path.isfile(path):
+        return ""
+    return (f"its build context {os.path.relpath(where, root)} has no "
+            f"{os.path.basename(dockerfile)}, so nothing here builds it")
+
+
+def image_refs(repo_dir: str, cap: int = 3, owner: str = ""):
+    """Images the repository publishes, then ones it only runs ("runs" says why).
+
+    Published: a compose service built from a Dockerfile here, or a pushed
+    workflow tag, in an account it could own.  Variables, tests and examples
+    are left out.
     """
     try:
         import yaml                     # the scanner venv has it
     except ImportError:
         yaml = None
-    found = []
+    found, runs = [], []
 
-    def add(ref, source):
+    def add(ref, source, why=""):
         ref = _clean_ref(ref)
-        if ref and ref not in [f["ref"] for f in found]:
+        if not ref or ref in [f["ref"] for f in found + runs]:
+            return
+        why = why or not_ours(ref, owner)
+        if why:
+            runs.append({"ref": ref, "source": source, "runs": why})
+        elif len(found) < cap:
             found.append({"ref": ref, "source": source})
 
     for base, dirs, files in os.walk(repo_dir):
@@ -755,9 +831,9 @@ def shipped_refs(repo_dir: str, cap: int = 3):
                 except yaml.YAMLError:
                     continue
                 services = doc.get("services") if isinstance(doc, dict) else None
-                for svc in (services or {}).values():
+                for svc in (services or {}).values() if isinstance(services, dict) else []:
                     if isinstance(svc, dict) and svc.get("build") and svc.get("image"):
-                        add(svc["image"], rel)
+                        add(svc["image"], rel, _builds_here(repo_dir, base, svc["build"]))
             elif rel.startswith(".github/workflows/") and name.endswith((".yml", ".yaml")) \
                     and yaml is not None:
                 try:
@@ -780,8 +856,13 @@ def shipped_refs(repo_dir: str, cap: int = 3):
                             if m:
                                 add(m.group(1), rel)
             if len(found) >= cap:
-                return found
-    return found
+                return found + runs
+    return found + runs
+
+
+def shipped_refs(repo_dir: str, cap: int = 3, owner: str = ""):
+    """Only the images this repository publishes."""
+    return [r for r in image_refs(repo_dir, cap, owner) if not r.get("runs")]
 
 
 # --- before the credential pass ------------------------------------------
@@ -845,7 +926,8 @@ def main(argv) -> int:
     elif len(argv) >= 7 and argv[1] == "repo":
         rows = run_repo(argv[2], argv[3], argv[4], argv[5], json.loads(argv[6] or "{}"))
     elif len(argv) >= 3 and argv[1] == "refs":
-        rows = shipped_refs(argv[2], int(argv[3]) if len(argv) > 3 else 3)
+        rows = image_refs(argv[2], int(argv[3]) if len(argv) > 3 else 3,
+                          argv[4] if len(argv) > 4 else "")
     elif len(argv) >= 4 and argv[1] == "prune":
         rows = {"removed": prune(argv[2], argv[3])}
     else:

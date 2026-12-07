@@ -971,7 +971,15 @@ derive_secret_facts() {
         | if $n == 0 then 0
           else ($c | group_by(.) | map(length / $n) | map(-(. * log2)) | add)
           end;
+      # The name the value is assigned to, from the matched text.
+      def assigned_name($s):
+        if ($s != "" and contains($s)) then split($s) | .[0]
+          | sub("[\\s\"\u0027`:=>,(\\[{]+$"; "")
+          | ([match("[A-Za-z0-9_.-]+$")][0].string // "")
+        else "" end;
       (._secret // "") as $s
+      | ((._match // "") | assigned_name($s)
+         | gsub("(?<a>[a-z0-9])(?<b>[A-Z])"; "\(.a)_\(.b)") | ascii_downcase) as $aname
       | ($s | mule_ciphertext) as $mule
       | ($s | public_key_type) as $pk
       | . + {
@@ -997,6 +1005,10 @@ derive_secret_facts() {
           # surrounded by four hundred of its own shape is.
           digest_shaped: $dshape,
           digest_siblings: $dsibs,
+          # Hash shaped and named as a fingerprint or checksum, like SURY_KEY_FPR.
+          # Both are needed: API_KEY with a hex value is still a key.
+          named_digest: ($dshape and ($aname | test(
+            "(^|[^a-z0-9])(fpr|fingerprint|key_?id|md5|sha(1|224|256|384|512)?(sum)?|checksum|digest|hash|integrity)s?([^a-z0-9]|$)"))),
           # Which kind of public key, or empty.  Said here, judged in triage.
           public_key: ($pk != ""),
           public_key_type: $pk,

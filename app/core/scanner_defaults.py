@@ -188,7 +188,9 @@ TEMPLATE = {
                         # password like s3cr3t_token is still reported.
                         "^(?:[a-z]+[_.-])+(?:password|passwd|pwd|secret|token|key|apikey|passphrase|credentials?)(?:[_.-][a-z]+)*$|^[a-z]+(?:[A-Z][a-z]+)*(?:Password|Passwd|Pwd|Secret|Token|Key|ApiKey|Passphrase|Credentials?)$",
                         "(?i)^(my|your|our|the)[-_ ]",
-                        "(?i)^(todo|tbd|fixme|none|null|nil|undefined|unset|n/a|na)\\b"
+                        "(?i)^(todo|tbd|fixme|none|null|nil|undefined|unset|n/a|na)\\b",
+                        # A no_proxy list: host names and addresses joined by commas.
+                        "(?i)^(?=.*(\\.|localhost))(\\*?\\.?[a-z0-9-]+(\\.[a-z0-9-]+)*|\\[?[0-9a-f:.]+\\]?)(:\\d+)?(/\\d+)?(\\s*,\\s*(\\*?\\.?[a-z0-9-]+(\\.[a-z0-9-]+)*|\\[?[0-9a-f:.]+\\]?)(:\\d+)?(/\\d+)?)+$"
                     ],
                     "placeholder_paths": [
                         "(?i)(^|/)(test|tests|spec|specs|__tests__|fixtures?|testdata|examples?|samples?|demo|docs?|mock(s|data)?)(/|$)",
@@ -204,7 +206,13 @@ TEMPLATE = {
                         # since it was written; the secrets side did not, and a
                         # demo key in a template kit came out as a critical.
                         "(?i)(^|/)app/template/",
-                        "(?i)[.-](min|bundle|pack)\\.(js|css)$"
+                        "(?i)[.-](min|bundle|pack)\\.(js|css)$",
+                        # Test files named by their file name, and API specs whose
+                        # example values are documentation.
+                        "(?i)(_test|\\.test|_spec|\\.spec)\\.[a-z0-9]+$",
+                        "(?i)(^|/)(test_[^/]*|[^/]*_tests?|tests?|conftest)\\.py$",
+                        "(?i)(^|/)(openapi|swagger)(/|\\.(ya?ml|json)$)",
+                        "(?i)(^|/)[^/]*_examples?\\.[a-z]+$"
                     ],
                     "path_rule_downgrades_only": True,
                     "allowlist_file": "allowlist.json"

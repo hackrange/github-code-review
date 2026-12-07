@@ -311,7 +311,15 @@ rules:
     cwe: 'CWE-79: Improper Neutralization of Input During Web Page Generation'
     category: security
     confidence: HIGH
-  pattern: strip_tags($X, $ALLOWED)
+  patterns:
+  - pattern: strip_tags($X, $ALLOWED)
+  # Only asked whether anything is left, never printed or stored.
+  - pattern-not-inside: trim(strip_tags($X, $ALLOWED)) === ''
+  - pattern-not-inside: trim(strip_tags($X, $ALLOWED)) !== ''
+  - pattern-not-inside: strip_tags($X, $ALLOWED) === ''
+  - pattern-not-inside: strip_tags($X, $ALLOWED) !== ''
+  - pattern-not-inside: strlen(...)
+  - pattern-not-inside: empty(...)
 - id: gcr-regex-html-sanitizer
   languages:
   - php
@@ -399,6 +407,36 @@ rules:
       function $F(...) { ... $Z->statName(...); ... }
   - pattern-not-inside: |
       function $F(...) { ... $Z->statIndex(...); ... }
+  # PharData has no statName; gcr-phar-extract-size-unchecked covers it.
+  - pattern-not-inside: |
+      $Z = new PharData(...);
+      ...
+  - pattern-not-inside: |
+      $Z = new \PharData(...);
+      ...
+- id: gcr-phar-extract-size-unchecked
+  languages:
+  - php
+  severity: WARNING
+  message: A tar archive is unpacked without adding up how big its files are. A small upload can
+    expand to gigabytes and fill the disk. Before extractTo, walk the archive with
+    RecursiveIteratorIterator, add up each entry's getSize(), and refuse anything over a limit.
+  metadata:
+    cwe: 'CWE-409: Improper Handling of Highly Compressed Data (Data Amplification)'
+    category: security
+    confidence: MEDIUM
+  patterns:
+  - pattern-either:
+    - pattern-inside: |
+        $Z = new PharData(...);
+        ...
+    - pattern-inside: |
+        $Z = new \PharData(...);
+        ...
+  - pattern: $Z->extractTo(...)
+  - pattern-not-inside: |
+      foreach (new RecursiveIteratorIterator($Z, ...) as $E) { ... }
+      ...
 - id: gcr-zip-entry-size-unchecked-python
   languages:
   - python
@@ -526,7 +564,10 @@ rules:
     cwe: 'CWE-295: Improper Certificate Validation'
     category: security
     confidence: MEDIUM
-  pattern-regex: (--ssl-insecure|--trust-server-cert-failures|--trust-server-cert\b|--no-check-certificate|--ignore-certificate-errors|http\.sslVerify[= ]+false|GIT_SSL_NO_VERIFY=(1|true)|NODE_TLS_REJECT_UNAUTHORIZED=0|\bcurl\b[^\n|;]*\s(-[a-jl-zA-Z]*k[a-zA-Z]*|--insecure)\b)
+  patterns:
+  - pattern-regex: (--ssl-insecure|--trust-server-cert-failures|--trust-server-cert\b|--no-check-certificate|--ignore-certificate-errors|http\.sslVerify[= ]+false|GIT_SSL_NO_VERIFY=(1|true)|NODE_TLS_REJECT_UNAUTHORIZED=0|\bcurl\b[^\n|;]*\s(-[a-jl-zA-Z]*k[a-zA-Z]*|--insecure)\b)
+  # A curl to this machine only has no network path to sit on.
+  - pattern-not-regex: \bcurl\b(?:(?!https?://)[^\n|;&])*https?://(?:127\.[0-9.]+|localhost|\[::1\])(?![\w.-])(?:(?!https?://)[^\n|;&])*(?=[\n|;&]|$)
 - id: gcr-secret-in-process-arguments
   languages:
   - generic
@@ -1671,8 +1712,11 @@ rules:
   - pattern: 'curl_setopt($C, CURLOPT_SSL_VERIFYPEER, 0)'
   - pattern: '[..., CURLOPT_SSL_VERIFYPEER => false, ...]'
   - pattern: '[..., CURLOPT_SSL_VERIFYPEER => 0, ...]'
-  - pattern: '[..., "verify_peer" => false, ...]'
   - pattern: '[..., "verify" => false, ...]'
+  # A pinned certificate is the fix this message asks for.
+  - patterns:
+    - pattern: '[..., "verify_peer" => false, ...]'
+    - pattern-not: '[..., "peer_fingerprint" => $FP, ...]'
   # The host name check alone, where the certificate check was left on.  When
   # both are off the one finding above says it.
   - patterns:

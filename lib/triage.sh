@@ -461,9 +461,11 @@ triage_findings() {
         # hex API key that must still be reported.
         | (($f.digest_shaped // false)
            and (($f.digest_siblings // 0) >= $mindig)) as $digest
+        # One hash, named as a key fingerprint or a checksum.
+        | ($f.named_digest // false) as $ndigest
 
         | (if $f.verified then "confirmed"
-           elif $pat_hit or $too_uniform or $jwt_stub or $digest or $pubkey or $url_stub or $objkey or $docid then "placeholder"
+           elif $pat_hit or $too_uniform or $jwt_stub or $digest or $ndigest or $pubkey or $url_stub or $objkey or $docid then "placeholder"
            elif $too_short or ($low_entropy and ($tri.drop_unverified_below_entropy // true)) then "placeholder"
            elif $noisy_path then "low"
            else "probable" end) as $verdict
@@ -473,6 +475,7 @@ triage_findings() {
             classification: (
               if $f.verified then "verified_live_credential"
               elif $digest then "content_digest"
+              elif $ndigest then "key_fingerprint_or_checksum"
               elif $pubkey then "public_key"
               elif $objkey then "json_object_key"
               elif $docid then "mule_identifier"
@@ -493,6 +496,7 @@ triage_findings() {
             severity_reason: (
               if $f.verified then "credential verified live against the issuing provider"
               elif $digest then "a content hash, one of \($f.digest_siblings) of its own shape in the same file"
+              elif $ndigest then "a key fingerprint or checksum, which names a key or a file and opens nothing"
               elif $pubkey then "a \($f.public_key_type) public key, which is meant to be shared and opens nothing"
               elif $objkey then "the next key in a JSON object, read as a value because the entry before it ends in a keyword"
               elif $muleid == "doc_id" then "a Mule Studio element id, doc:id, which names a step in a flow"
@@ -515,6 +519,7 @@ triage_findings() {
               low_character_diversity: $too_uniform,
               jwt_signature_stub: $jwt_stub,
               content_digest: $digest,
+              named_digest: $ndigest,
               public_key: $pubkey,
               url_stand_in: $url_stub,
               object_key: $objkey,

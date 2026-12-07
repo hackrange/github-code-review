@@ -323,12 +323,15 @@ images_scan() {
 
 IMAGE_CONTENT_DIRS=()
 IMAGE_UNREAD=""
+# JSON list of {ref, source, reason}: images named here that another project
+# publishes.  Their earlier findings are set aside with that reason.
+IMAGE_NOT_PUBLISHED='[]'
 
 # image_contents_prepare <clone_dir> <full_name>
 # Called in this shell, not in $( ), so the two variables survive.
 image_contents_prepare() {
   local dir="$1" full_name="$2"
-  IMAGE_CONTENT_DIRS=(); IMAGE_UNREAD=""
+  IMAGE_CONTENT_DIRS=(); IMAGE_UNREAD=""; IMAGE_NOT_PUBLISHED='[]'
   cfg_bool '.scan.images.contents' false || return 0
   [[ -d "$dir" ]] || return 0
   local py; py=$(ghscan_venv_bin python3 2>/dev/null || command -v python3 || true)
@@ -338,8 +341,16 @@ image_contents_prepare() {
   fi
   local cap; cap=$(cfg_num '.scan.images.contents_max_images' 3)
   local refs
-  refs=$("$py" -I "$GHSCAN_HOME/lib/image_check.py" refs "$dir" "$cap" 2>"$GHSCAN_TMPROOT/imagerefs.log") || refs='[]'
+  refs=$("$py" -I "$GHSCAN_HOME/lib/image_check.py" refs "$dir" "$cap" "$full_name" \
+         2>"$GHSCAN_TMPROOT/imagerefs.log") || refs='[]'
   [[ "$refs" == \[* ]] || refs='[]'
+  IMAGE_NOT_PUBLISHED=$(printf '%s' "$refs" \
+    | jq -c '[.[] | select(.runs) | {ref, source, reason: .runs}]' 2>/dev/null || echo '[]')
+  local why
+  while IFS= read -r why; do
+    [[ -n "$why" ]] && log_info "[$full_name] not reading $why"
+  done < <(printf '%s' "$IMAGE_NOT_PUBLISHED" | jq -r '.[] | "\(.ref) (named in \(.source)): \(.reason)"')
+  refs=$(printf '%s' "$refs" | jq -c '[.[] | select(.runs | not)]')
   local n; n=$(printf '%s' "$refs" | jq 'length')
   (( n > 0 )) || return 0
 
@@ -417,7 +428,7 @@ image_contents_secrets() {
       part=$(tmp_file image_gl)
       run_gitleaks_worktree "$out/scan" "$full_name" "$part"
       normalize_gitleaks "$part" "$full_name" | derive_secret_facts "" \
-        | image_contents_secret_paths "$ref" >> "$raw"
+        | image_contents_secret_paths "$ref" "$out/scan/" >> "$raw"
       wipe_file "$part"
     fi
     if (( want_th )); then
@@ -429,7 +440,7 @@ image_contents_secrets() {
         then .SourceMetadata.Data.Filesystem.file |= ltrimstr($root) else . end' \
         "$part" 2>/dev/null > "$part.rel" || : > "$part.rel"
       normalize_trufflehog "$part.rel" "$full_name" | derive_secret_facts "" \
-        | image_contents_secret_paths "$ref" >> "$raw"
+        | image_contents_secret_paths "$ref" "$out/scan/" >> "$raw"
       wipe_file "$part"; wipe_file "$part.rel"
     fi
     if [[ -s "$raw" ]]; then
@@ -465,24 +476,28 @@ image_contents_prune() {
   done
 }
 
-# image_contents_secret_paths <jsonl candidates> <ref> -> the same, with each
-# file named as it sits in the image, and the image recorded.
+# image_contents_secret_paths <ref> [scan root] -> the candidates on stdin, with
+# each file named as it sits in the image, and the image recorded.
 #
 # The engines report a path inside the scan directory.  scan/fs/<p> is a file
 # the image ships; scan/deleted/<n>/<p> is one a later layer removed or
 # replaced, which is still in layer n for anyone who pulls the image; scan/env
 # is the image's configured environment.
 image_contents_secret_paths() {
-  local ref="$1"
-  jq -c --arg ref "$ref" '
-    (.file // "") as $f
+  local ref="$1" root="${2:-}"
+  # gitleaks names files by their full path; trim it for every engine alike.
+  jq -c --arg ref "$ref" --arg root "$root" '
+    (.file // "") as $raw
+    | (if $root != "" and ($raw | startswith($root)) then $raw | ltrimstr($root) else $raw end) as $f
     | (if ($f | startswith("fs/")) then "/" + ($f | ltrimstr("fs/"))
        elif ($f | test("^deleted/[0-9]+/")) then
          ($f | capture("^deleted/(?<n>[0-9]+)/(?<p>.*)$")) as $d
          | "/" + $d.p + " (removed by a later layer, still in layer " + $d.n + ")"
        elif $f == "env" then "image configuration: environment"
        else $f end) as $shown
-    | . + {file: $shown, image: $ref, url: "", commit: "", image_scan_path: $f}'
+    | (.engine_fingerprint // "" | if $root != "" then split($root) | join("") else . end) as $efp
+    | . + {file: $shown, image: $ref, url: "", commit: "", image_scan_path: $f,
+           engine_fingerprint: $efp}'
 }
 
 # images_published_vulns <full_name> <out file> [already reported files...]

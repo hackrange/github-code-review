@@ -33,7 +33,8 @@
     "(?i)^(todo|tbd|fixme|none|null|nil|undefined|unset|n/a|na)\\b",
     "^(?!eyJ)[A-Za-z_$][A-Za-z_$]*(\\.[A-Za-z_$][A-Za-z_$]*)+$",
     "^@[A-Za-z_][\\w.]*@$",
-    "^[A-Z][A-Z0-9_]*\\.[A-Z][A-Z0-9_]{2,}$"
+    "^[A-Z][A-Z0-9_]*\\.[A-Z][A-Z0-9_]{2,}$",
+    "(?i)^(?=.*(\\.|localhost))(\\*?\\.?[a-z0-9-]+(\\.[a-z0-9-]+)*|\\[?[0-9a-f:.]+\\]?)(:\\d+)?(/\\d+)?(\\s*,\\s*(\\*?\\.?[a-z0-9-]+(\\.[a-z0-9-]+)*|\\[?[0-9a-f:.]+\\]?)(:\\d+)?(/\\d+)?)+$"
   ],
   "placeholder_paths": [
     "(?i)(^|/)(test|tests|spec|specs|__tests__|fixtures?|testdata|examples?|samples?|demo|docs?|mock(s|data)?)(/|$)",
@@ -43,6 +44,10 @@
     "(?i)(^|/)(CHANGELOG|LICENSE|NOTICE|COPYING)",
     "(?i)(^|/)(i18n|l10n|lang|langs|locale|locales|translations?|messages)(/|$)",
     "(?i)(^|/)app/template/",
-    "(?i)[.-](min|bundle|pack)\\.(js|css)$"
+    "(?i)[.-](min|bundle|pack)\\.(js|css)$",
+    "(?i)(_test|\\.test|_spec|\\.spec)\\.[a-z0-9]+$",
+    "(?i)(^|/)(test_[^/]*|[^/]*_tests?|tests?|conftest)\\.py$",
+    "(?i)(^|/)(openapi|swagger)(/|\\.(ya?ml|json)$)",
+    "(?i)(^|/)[^/]*_examples?\\.[a-z]+$"
   ]
 }
