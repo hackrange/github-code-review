@@ -668,12 +668,19 @@ def parse_wapiti(report: Path, url: str):
                 param = item.get("parameter") or ""
                 path = item.get("path") or "/"
                 full = path if path.startswith("http") else url.rstrip("/") + path
-                out.append(_finding(
+                one = _finding(
                     "wapiti", f"{category}" + (f" in {param}" if param else ""), level,
                     full, f"{item.get('method') or 'GET'} {path}: {item.get('info') or ''}",
                     meta.get("sol") or "", "",
                     ", ".join(str(r) for r in list((meta.get("ref") or {}).values())[:2])
-                    if isinstance(meta.get("ref"), dict) else ""))
+                    if isinstance(meta.get("ref"), dict) else "")
+                # The request line only, never its headers, which can carry the session.
+                line = str(item.get("http_request") or "").split("\n", 1)[0].strip()
+                if line:
+                    one["request"] = line[:1000]
+                if param:
+                    one["param"] = str(param)[:80]
+                out.append(one)
     return out
 
 

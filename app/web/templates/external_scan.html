@@ -226,6 +226,8 @@
               {% if f.proof.a %}<div style="max-width:48%"><div class="faint">First account</div><img class="shot-small" alt="What the first account sees" src="{{ base }}/external/{{ asset.id }}/scans/{{ scan.id }}/proof/{{ f.proof.a }}"></div>{% endif %}
               {% if f.proof.b %}<div style="max-width:48%"><div class="faint">Second account</div><img class="shot-small" alt="What the second account sees" src="{{ base }}/external/{{ asset.id }}/scans/{{ scan.id }}/proof/{{ f.proof.b }}"></div>{% endif %}
             </div></details>{% endif %}
+          {% if f.retest and f.retest.detail %}<div class="small"><span class="badge {{ {'confirmed':'critical','refuted':'waived'}.get(f.retest.verdict, 'pending') }}">re-test</span> {{ f.retest.detail }}</div>{% endif %}
+          {% if f.how_to_test and not (f.retest and f.retest.verdict in ('confirmed', 'refuted')) %}<details class="small"><summary>How to test</summary><div class="mono" style="white-space:pre-wrap;word-break:break-word">{{ f.how_to_test }}</div></details>{% endif %}
           {% if f.remediation %}<details class="small"><summary>How to fix</summary>{{ f.remediation }}</details>{% endif %}
           {% if f.ai_why %}<div class="small"><span class="badge ai">AI</span> {{ f.ai_why }}{% if f.ai_sast %} <span class="mono">{{ f.ai_sast }}</span>{% endif %}</div>{% endif %}
           {% if f.precedent %}<details class="small"><summary>Real-world precedent</summary>{{ f.precedent }} <span class="faint">({{ f.precedent_ref }})</span></details>{% endif %}
@@ -253,6 +255,14 @@
               <button class="btn xs" type="button" data-modal="decide-modal" data-key="{{ f.key }}" data-kind="exception" data-finding_title="{{ f.title }}" title="Accept the risk until a date: left out of the counts until then">Exception</button>
             </div>
           {% endif %}
+          {% if f.can_retest and scan.status == 'done' and can_manage %}
+            {# The token is the hidden csrf_token field below; the rule only knows Django's tag. #}
+            <form method="post" action="{{ here }}/findings/{{ f.key }}/retest" style="display:inline" {# nosemgrep: django-no-csrf-token #}
+                  data-confirm="Re-test it now?  About fifteen plain GET requests go to {{ asset.host }}: a quote, digits and a minus sign added to the value, never an SQL keyword, nothing that writes.">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button class="btn xs" type="submit" title="Settle it with a safe re-test of our own">Re-test</button></form>
+          {% endif %}
+          {% if f.retest %}<div class="faint" title="{{ f.retest.detail }}">re-tested {{ (f.retest.at or '')[:10] }}: {{ {'confirmed':'proven','refuted':'not reproduced','unsettled':'not settled'}.get(f.retest.verdict, f.retest.verdict) }}</div>{% endif %}
           {% if f.decision_expired %}<div class="faint">an exception on it ended</div>{% endif %}
         </td>
       </tr>

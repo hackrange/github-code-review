@@ -1347,8 +1347,13 @@ async def finding_decision(asset_id: int, scan_id: int, key: str, action: str,
     if key == "form":
         # The dialog is shared by every finding, so it sends the key itself.
         key = str(form.get("key") or "")
-    if not KEY_RE.fullmatch(key) or action not in ("decide", "undo", "restore"):
+    if not KEY_RE.fullmatch(key) or action not in ("decide", "undo", "restore", "retest"):
         raise HTTPException(status_code=404, detail=NOT_FOUND)
+    if action == "retest":
+        # A few paced requests to the site: off the event loop.
+        from starlette.concurrency import run_in_threadpool
+
+        return await run_in_threadpool(_retest, asset_id, scan_id, key, request, user, here)
     with session_scope() as db:
         _guard(db, user)
         asset = _asset(db, asset_id)
@@ -1383,6 +1388,36 @@ async def finding_decision(asset_id: int, scan_id: int, key: str, action: str,
         where = (f"on {asset.host} in every scan, new ones too" if not row.only_scan_id
                  else "in this scan only")
     return redirect(_back(here, f"Recorded: {word}, {where}."))
+
+
+_RETEST_WORDS = {"confirmed": "Proven: {detail}.",
+                 "refuted": "Not reproduced, lowered to info: {detail}.",
+                 "unsettled": "Not settled: {detail}.  See How to test for the steps."}
+
+
+def _retest(asset_id, scan_id, key, request, user, here):
+    from app.core import dast_sqli
+
+    with session_scope() as db:
+        _guard(db, user)
+        asset = _asset(db, asset_id)
+        scan = _scan(db, asset_id, scan_id)
+        if scan.status != "done":
+            return redirect(_back(here, "Wait for the scan to finish.", "error"))
+        f = next((x for x in external.findings_of(scan)
+                  if isinstance(x, dict) and x.get("key") == key), None)
+        if f is None:
+            return redirect(_back(here, "No such finding on this scan.", "error"))
+        why = dast_sqli.why_not(f, asset.host)
+        if why:
+            return redirect(_back(here, f"This finding cannot be re-tested: {why}.", "error"))
+        result = external.retest_finding(db, scan, key)
+        record(db, "external.finding_retested", actor=user.username, target=asset.host,
+               detail=f"{result.get('verdict')}: {f.get('title') or key[:12]}"[:300],
+               source_ip=client_ip(request))
+    words = _RETEST_WORDS.get(result.get("verdict"), "{detail}").format(
+        detail=str(result.get("detail") or "")[:220])
+    return redirect(_back(here, words))
 
 
 def _decide_bulk(asset_id, scan_id, form, request, user, here):
@@ -1482,6 +1517,14 @@ def scan_page(asset_id: int, scan_id: int, request: Request, sev: str = "",
         from app.core import data_classification, dast_precedent
 
         dast_precedent.annotate(findings)
+        from app.core import dast_sqli
+
+        for f in findings:
+            if dast_sqli.SQLI.search(str(f.get("title") or "")) and f.get("tool") == "wapiti":
+                why = dast_sqli.why_not(f, asset.host)
+                f["can_retest"] = not why
+                if not f.get("how_to_test"):
+                    f["how_to_test"] = dast_sqli.how_to_test(f, "", why)
         data_profile = data_classification.profile_for_asset(db, asset)
         removed = external.removed_of(scan)
         if isinstance(view["ai"].get("summary"), dict):

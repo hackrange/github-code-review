@@ -98,8 +98,10 @@ def verify(findings: list, base_url: str, allow_private: bool = False,
     if fetch is None:
         from app.core import external_probe
         fetch = external_probe.fetch
+    from app.core import dast_sqli
+
     host = (urlparse(base_url).hostname or "").lower()
-    out, dropped = [], 0
+    out, dropped, sqli_tried = [], 0, 0
     for f in findings:
         title = str(f.get("title") or "")
         text = f"{title} {f.get('evidence') or ''}"
@@ -124,6 +126,19 @@ def verify(findings: list, base_url: str, allow_private: bool = False,
                                "vendor if it matters.")[:800])
             if stats is not None:
                 stats["third_party"] = stats.get("third_party", 0) + 1
+            out.append(f)
+            continue
+        if dast_sqli.SQLI.search(title) and f.get("tool") == "wapiti" and not f.get("decision"):
+            if sqli_tried < dast_sqli.MAX_PER_SCAN and not dast_sqli.why_not(f, host):
+                sqli_tried += 1
+                result = dast_sqli.retest(f, host, fetch, allow_private)
+                f = dast_sqli.apply(f, result)
+                if stats is not None:
+                    key = "sqli_" + result["verdict"]
+                    stats[key] = stats.get(key, 0) + 1
+            else:
+                f = dict(f, how_to_test=dast_sqli.how_to_test(f, "", dast_sqli.why_not(f, host)
+                                                              or "more leads than one scan re-tests"))
             out.append(f)
             continue
         if f.get("tool") == "wapiti" and SPRING4SHELL.search(text) and not f.get("decision"):

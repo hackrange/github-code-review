@@ -3137,6 +3137,13 @@ def _builtin_run(scan_id, host, asset_id, profile, opts, auth, proxy) -> None:
             bits.append("Spring4Shell proven by a safe re-test")
         if verify_stats.get("s4s_refuted"):
             bits.append("Spring4Shell not reproduced by a safe re-test, lowered to info")
+        for k, words in (("sqli_confirmed", "SQL injection proven by a safe re-test"),
+                         ("sqli_refuted", "SQL injection not reproduced by a safe re-test, "
+                                          "lowered to info"),
+                         ("sqli_unsettled", "SQL injection not settled by a safe re-test, "
+                                            "steps for a person added")):
+            if verify_stats.get(k):
+                bits.append(f"{verify_stats[k]} {words}")
         if own:
             bits.append(f"left out {own} that saw our own scan proxy, not the site")
         if verify_stats.get("third_party"):
@@ -5203,6 +5210,35 @@ def restore_removed(db, scan: ExternalDastScan, key: str, actor: str) -> dict:
     db.flush()
     external_decisions.recount(db, scan.asset_id)
     return back
+
+
+def retest_finding(db, scan: ExternalDastScan, key: str) -> dict:
+    """Run the safe re-test on one saved finding now and keep the answer on
+    the scan.  -> the re-test result, or {} when there is no such finding."""
+    from app.core import (dast_risk, dast_sqli, data_classification, external_decisions,
+                          external_probe)
+
+    allow_private = options(db)["allow_private"]
+    asset = db.get(ExternalAsset, scan.asset_id)
+    findings = findings_of(scan)
+    at = next((i for i, f in enumerate(findings)
+               if isinstance(f, dict) and f.get("key") == key), None)
+    if at is None or asset is None:
+        return {}
+    f = findings[at]
+    # A person's severity call is re-applied by recount; the re-test starts
+    # from what the scan found.
+    if f.get("severity_found"):
+        f = dict(f, severity=f["severity_found"])
+    result = dast_sqli.retest(f, asset.host, external_probe.fetch, allow_private)
+    f = dast_sqli.apply(f, result)
+    profile = data_classification.profile_for_asset(db, asset)
+    dast_risk.annotate([f], getattr(asset, "exposure", "") or "", profile["classes"])
+    findings[at] = f
+    scan.findings = json.dumps(findings, default=str)
+    db.flush()
+    external_decisions.recount(db, scan.asset_id)
+    return result
 
 
 TIDY_VERSION = 1

@@ -220,6 +220,9 @@ def reproduce(f: dict, host: str) -> dict:
         return {"command": own,
                 "hint": "The rule's own steps.  Run it from outside the company "
                         "network; a different answer means it is fixed."}
+    if str(f.get("how_to_test") or "").strip():
+        return {"command": f["how_to_test"],
+                "hint": "Plain GET requests only.  Run them from outside the company network."}
     url = f.get("url") or ""
     tool = (f.get("tool") or f.get("check") or "").lower()
     evidence = str(f.get("evidence") or "")
