@@ -438,7 +438,7 @@
             {% endfor %}</a>{% endif %}
             {% if not c %}<span class="faint small">none</span>{% endif %}
           </td>
-          <td class="small faint nowrap">{{ r.last_scanned_at | dt('%Y-%m-%d') if r.last_scanned_at else 'never' }}</td>
+          <td class="small faint nowrap"{% if r.last_checked_at and r.last_scanned_at and r.last_checked_at > r.last_scanned_at %} title="Checked {{ r.last_checked_at | dt('%Y-%m-%d') }}: unchanged, not read again"{% endif %}>{{ r.last_scanned_at | dt('%Y-%m-%d') if r.last_scanned_at else 'never' }}{% if r.last_checked_at and r.last_scanned_at and r.last_checked_at > r.last_scanned_at %} <span aria-hidden="true">&#10003;</span>{% endif %}</td>
           {% if can_scan %}
           {# One repository, not the account it sits in.  The scanner could
              always do this; nothing ever asked it to, so the smallest thing

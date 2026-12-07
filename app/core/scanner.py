@@ -388,6 +388,22 @@ def _keep_what_finished(run_id, results_dir, why: str) -> dict:
     return kept
 
 
+def _unchanged_slugs(results_dir) -> set:
+    """File names of repositories this run skipped as unchanged, as the scanner slugs them."""
+    out = set()
+    try:
+        for path in Path(results_dir).glob("*.json"):
+            try:
+                entry = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(entry, dict) and entry.get("status") == "unchanged":
+                out.add(path.stem)
+    except OSError:
+        pass
+    return out
+
+
 def _drop_results(results_dir) -> None:
     """Remove per repository results that have been read into the database."""
     import shutil
@@ -830,10 +846,15 @@ def run_scan(triggered_by: str = "", trigger: str = "manual",
                 if connection is not None:
                     from app.core import connections as connection_store
                     live_connection = connection_store.by_id(db, connection.id)
+                # A person who names repositories, branches or passes wants
+                # them read.  Schedules and sweeps may skip unchanged ones.
+                skippable = not branch_names and not only and not (
+                    trigger == "manual" and repos)
                 config_path = scanner_config.build(db, Path(tmp), orgs=orgs,
                                                    repos=repos,
                                                    connection=live_connection,
-                                                   branch_names=branch_names)
+                                                   branch_names=branch_names,
+                                                   incremental=skippable)
                 env = scanner_config.scanner_env(db, _scanner_env(),
                                                  connection=live_connection)
                 method = (live_connection.auth_method if live_connection is not None
@@ -881,7 +902,8 @@ def run_scan(triggered_by: str = "", trigger: str = "manual",
             # way a scan can end.  A run that was stopped half way still wrote
             # an SBOM for each repository that finished, and those are the
             # ones somebody is waiting on when they stopped it to look.
-            kept_sboms = keep_sboms(out_dir, _report_directory())
+            kept_sboms = keep_sboms(out_dir, _report_directory(),
+                                    keep_slugs=_unchanged_slugs(results_dir))
             if kept_sboms["repositories"] or kept_sboms["combined"]:
                 log.info("kept %d per-repository and %d combined SBOM file(s)",
                          kept_sboms["repositories"], kept_sboms["combined"])
@@ -975,6 +997,10 @@ def run_scan(triggered_by: str = "", trigger: str = "manual",
                     if name and status == "ok":
                         scanned.add(name)
                         code_ran[name] = "code" in (entry.get("passes_complete") or [])
+                    elif name and status == "unchanged":
+                        # Skipped on purpose and kept as it was.  Not scanned,
+                        # so nothing of it is closed, and not trouble either.
+                        counted["unchanged"] = counted.get("unchanged", 0) + 1
                     elif name:
                         # Deliberately not added to `scanned`, including when
                         # it is partial.  Everything in that set has its absent
@@ -1049,6 +1075,7 @@ def run_scan(triggered_by: str = "", trigger: str = "manual",
                 run.repositories_failed = counted.get("failed", 0)
                 run.repositories_skipped = counted.get("skipped", 0)
                 run.repositories_partial = counted.get("partial", 0)
+                run.repositories_unchanged = counted.get("unchanged", 0)
                 run.branches = counted.get("branches", 0)
                 run.findings_new = counts["new"]
                 run.findings_updated = counts["updated"]
@@ -1060,6 +1087,8 @@ def run_scan(triggered_by: str = "", trigger: str = "manual",
                 detail = (f"{counts['repositories']} repos, "
                           f"{counts['new']} new, {counts['updated']} updated, "
                           f"{counts['resolved']} resolved")
+                if counted.get("unchanged"):
+                    detail += f", {counted['unchanged']} unchanged and skipped"
                 if trouble:
                     detail += f", {len(trouble)} did not finish"
                 record(db, "scan.finished", actor=triggered_by or trigger,

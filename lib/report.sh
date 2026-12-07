@@ -66,6 +66,8 @@ report_build() {
             # repository was examined and some of it was not, and a reader who
             # is told only "scanned" or "failed" cannot tell which parts.
             incomplete: ([ $bad[] | select(.status == "partial") ] | length),
+            # No branch moved since a matching full scan, so not read again.
+            unchanged: ([ $bad[] | select(.status == "unchanged") ] | length),
             with_secrets: ([ $repos[] | select((.secrets.reported | length) > 0) | .repository.full_name ] | unique | length),
             with_vulnerabilities: ([ $repos[] | select((.vulnerabilities | length) > 0) | .repository.full_name ] | unique | length)
           },
@@ -312,6 +314,10 @@ report_build() {
           # is computed and then discarded is worse than one nobody wrote,
           # because the code that produced it looks like it works.
           branch_heads: (.branch_heads // {}),
+          # Read by ingest to decide whether a later run may skip this one.
+          remote_heads_digest: (.remote_heads_digest // null),
+          scan_fingerprint: (.scan_fingerprint // null),
+          scope_rule: (.scope_rule // null),
           # When the default branch last got a commit.  What tells a web
           # application whose code moved apart from one nobody has touched.
           default_head: (.default_head // null),
@@ -404,7 +410,7 @@ report_console_summary() {
   local doc="$1"
   printf '%s' "$doc" | jq -r '
     "",
-    "  Repositories scanned .......... \(.summary.repositories.scanned)/\(.summary.repositories.in_scope)   (failed: \(.summary.repositories.failed), skipped: \(.summary.repositories.skipped))",
+    "  Repositories scanned .......... \(.summary.repositories.scanned)/\(.summary.repositories.in_scope)   (failed: \(.summary.repositories.failed), skipped: \(.summary.repositories.skipped), unchanged: \(.summary.repositories.unchanged // 0))",
     "  Branches scanned .............. \(.summary.branches.scanned)",
     "",
     "  SECRETS",

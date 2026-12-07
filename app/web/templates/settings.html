@@ -84,6 +84,22 @@
       <input type="checkbox" name="scan.include_forks" value="1"
              {{ 'checked' if values['scan.include_forks'] }}> Include forks
     </label>
+    <label class="check wide">
+      <input type="checkbox" name="scan.incremental" value="1"
+             {{ 'checked' if values['scan.incremental'] }}> Skip repositories that have not changed
+      <span class="faint small">Before cloning, each repository's branch heads are
+        compared with its last full scan.  When no branch moved and nothing about the
+        scan changed (rules, engines, settings, scope), it is skipped and keeps its
+        findings as they were.  Scheduled scans and full sweeps only: scanning a named
+        repository by hand always reads it in full.  The first run after turning this
+        on is still a full one.</span>
+    </label>
+    <label>Full scan at least every
+      <input type="number" name="scan.full_every_days" min="1" max="90"
+             value="{{ values['scan.full_every_days'] }}">
+      <span class="faint small">Days.  Unchanged code still gets new advisories, so
+        every repository is read in full this often regardless.</span>
+    </label>
   </div>
 </div>
 

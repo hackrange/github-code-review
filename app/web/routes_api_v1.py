@@ -483,8 +483,11 @@ def _exception_dict(waiver, finding=None) -> dict:
         "decided_at": _stamp(waiver.decided_at),
         "decision_note": waiver.decision_note or "",
         "external_ref": waiver.external_ref or "",
+        # The finding's grade when asked for; blank on ones made before this was kept.
+        "severity_asked": waiver.severity_asked or "",
     }
     if finding is not None:
+        out["severity"] = getattr(finding.severity, "value", "") or ""
         out["vuln_id"] = finding.vuln_id or ""
         out["repository"] = finding.repository or ""
         out["title"] = finding.title or ""

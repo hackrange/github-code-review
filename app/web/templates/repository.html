@@ -58,7 +58,10 @@
           {% else %}<span class="faint">none, every branch is scanned as its scope says</span>{% endif %}
         </td></tr>
         <tr><th>Connection</th><td>{{ repo.connection or 'not recorded' }}</td></tr>
-        <tr><th>Last scanned</th><td>{{ repo.last_scanned_at | dt('%Y-%m-%d %H:%M') if repo.last_scanned_at else 'never' }}</td></tr>
+        <tr><th>Last scanned</th><td>{{ repo.last_scanned_at | dt('%Y-%m-%d %H:%M') if repo.last_scanned_at else 'never' }}
+          {% if repo.last_checked_at and repo.last_scanned_at and repo.last_checked_at > repo.last_scanned_at %}
+          <div class="small faint">Checked {{ repo.last_checked_at | dt('%Y-%m-%d %H:%M') }}: no branch had moved, so it was not read again.</div>
+          {% endif %}</td></tr>
         {% if repo.tagged_by %}
         <tr><th>Last changed</th><td>{{ repo.tagged_by }}{% if repo.tagged_at %}, {{ repo.tagged_at | dt('%Y-%m-%d') }}{% endif %}</td></tr>
         {% endif %}

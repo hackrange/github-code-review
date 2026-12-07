@@ -294,7 +294,8 @@ def endpoints() -> list:
                 "ticket": "SEC-1203", "requested_by": "jsmith",
                 "requested_at": "2026-11-02T15:00:00Z",
                 "expires_at": "2027-01-31T00:00:00Z", "decided_by": "",
-                "decided_at": None, "decision_note": "", "vuln_id": "GCR-7Q2K9",
+                "decided_at": None, "decision_note": "", "severity_asked": "high",
+                "severity": "medium", "vuln_id": "GCR-7Q2K9",
                 "repository": "acme/payments", "title": "lodash prototype pollution"}]},
         },
         {

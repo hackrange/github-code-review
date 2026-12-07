@@ -62,6 +62,22 @@ scope_skipped_branches() {
          | select(.value == "none") | .key' 2>/dev/null
 }
 
+# remote_heads_digest <full_name> -> sha256 of every branch head on the host.
+#
+# One ls-remote, no clone.  Prints nothing when it cannot tell, and nothing
+# for a host that is not git, so the repository is scanned in full.
+remote_heads_digest() {
+  local full_name="$1" url out
+  [[ "$(provider_checkout_kind)" == "git" ]] || return 0
+  url=$(auth_git_url "$full_name" 2>/dev/null) || return 0
+  [[ -n "$url" ]] || return 0
+  local -a cred=()
+  while IFS= read -r -d '' a; do cred+=("$a"); done < <(auth_git_credential_args)
+  out=$(GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/true timeout 120 \
+          git "${cred[@]}" ls-remote --heads "$url" 2>/dev/null) || return 0
+  printf '%s\n' "$out" | LC_ALL=C sort | sha256sum | cut -c1-64
+}
+
 # Per-repository worker
 # code_pass_other_branches <clone dir> <full_name> <default branch> <web>
 #
@@ -187,6 +203,11 @@ scan_one_repo() {
   local clone_dir="$work_root/$slug"
 
   HISTORY_FROM=""; HISTORY_COMPLETE="false"
+  REMOTE_HEADS_DIGEST=""
+  SCAN_FINGERPRINT=$(cfg '.scan.incremental.fingerprint' '')
+  SCOPE_RULE_JSON=$(printf '%s' "$GHSCAN_CFG_JSON" \
+    | jq -c --arg r "$full_name" '.scan.branch_scope[$r] // null' 2>/dev/null || echo null)
+  [[ -n "$SCOPE_RULE_JSON" ]] || SCOPE_RULE_JSON=null
 
   # Which passes have finished, in the order they finished.
   #
@@ -259,7 +280,10 @@ scan_one_repo() {
       --argjson branches_present "${BRANCHES_PRESENT_JSON:-[]}" \
       --argjson branch_dates "${BRANCH_DATES_JSON:-{\}}" \
       --argjson code_rules "${CODE_RULES_LOADED_JSON:-[]}" \
-      --argjson code_branches_read "${CODE_BRANCHES_READ_JSON:-null}" '
+      --argjson code_branches_read "${CODE_BRANCHES_READ_JSON:-null}" \
+      --arg heads_digest "${REMOTE_HEADS_DIGEST:-}" \
+      --arg scan_fp "${SCAN_FINGERPRINT:-}" \
+      --argjson scope_rule "${SCOPE_RULE_JSON:-null}" '
       {
         repository: $repo[0],
         status: $status,
@@ -337,6 +361,12 @@ scan_one_repo() {
         # they are three different things, so a declined and an unknown are
         # never counted together.
         dast: $dast,
+        # What a later run compares with to skip this repository: every branch
+        # head on the host before the clone, the scan fingerprint, and the
+        # branch scope this run used.
+        remote_heads_digest: (if $heads_digest == "" then null else $heads_digest end),
+        scan_fingerprint: (if $scan_fp == "" then null else $scan_fp end),
+        scope_rule: $scope_rule,
         timing: {duration_sec: $dur}
       }' > "${result_file}.part"
     # Into place in one step.  A checkpoint is written while the worker may be
@@ -351,6 +381,23 @@ scan_one_repo() {
     PASSES_DONE="${PASSES_DONE:+$PASSES_DONE }$1"
     _emit "partial" "still running; finished so far: $PASSES_DONE"
   }
+
+  # Nothing moved since a full scan that was this same scan: skip it.  The
+  # app lists only repositories it may skip, with the digest to match.
+  if [[ -n "$SCAN_FINGERPRINT" ]]; then
+    REMOTE_HEADS_DIGEST=$(remote_heads_digest "$full_name")
+    local known_file; known_file=$(cfg '.scan.incremental.known_file' '')
+    if [[ -n "$REMOTE_HEADS_DIGEST" && -r "$known_file" ]] \
+        && cfg_bool '.scan.incremental.enabled' false; then
+      local was
+      was=$(jq -r --arg r "$full_name" '.[$r] // ""' "$known_file" 2>/dev/null || echo "")
+      if [[ "$was" == "$REMOTE_HEADS_DIGEST" ]]; then
+        log_info "[$full_name] no branch moved since its last full scan, skipped"
+        _emit "unchanged" ""
+        return 0
+      fi
+    fi
+  fi
 
   local need_clone=0
   cfg_bool '.scan.secrets.enabled' true && need_clone=1

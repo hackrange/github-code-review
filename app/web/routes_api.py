@@ -2018,6 +2018,10 @@ async def save_settings(request: Request, user: User = Depends(current_user)):
         put("scan.include_forks", _checked(form, "scan.include_forks"))
         put("scan.max_repos", clean_int(form.get("scan.max_repos", 0) or 0,
                                         "The repository limit", low=0, high=100000))
+        put("scan.incremental", _checked(form, "scan.incremental"))
+        put("scan.full_every_days",
+            clean_int(form.get("scan.full_every_days", 7) or 7,
+                      "Days between full scans", low=1, high=90))
         # Applied straight away, so an operator who raises it does not have to
         # restart to find out whether it worked.
         from app.core import scanner as _scanner

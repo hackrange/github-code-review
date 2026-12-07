@@ -976,6 +976,30 @@ def _set_aside_placeholders(session, document, seen_at, seen_fingerprints) -> in
     return changed
 
 
+def _remember_for_skipping(repo, entry: dict, status: str) -> None:
+    """What a later run compares with to skip this repository.
+
+    Only a scan where every pass finished, the history walk is done and no
+    image went unread may be the baseline.  Anything less clears it.
+    """
+    from app.core import incremental
+
+    digest = str(entry.get("remote_heads_digest") or "")
+    fp = str(entry.get("scan_fingerprint") or "")
+    history = entry.get("history") or {}
+    whole = (status == "ok" and entry.get("code_complete") is not False
+             and not entry.get("secrets_incomplete_reason")
+             and not entry.get("image_unread_reason")
+             and not entry.get("codeql_unread_reason")
+             and bool(history.get("complete")))
+    if whole and len(digest) == 64 and len(fp) == 64:
+        repo.remote_heads_digest = digest
+        repo.scan_fingerprint = incremental.repo_fingerprint(fp, entry.get("scope_rule"))
+    else:
+        repo.remote_heads_digest = ""
+        repo.scan_fingerprint = ""
+
+
 def ingest_report(session, report_path: Path, scanned_repos: set = None,
                   connection=None) -> dict:
     """Fold one scanner report into the database.
@@ -1153,10 +1177,17 @@ def ingest_report(session, report_path: Path, scanned_repos: set = None,
         # anything, so it does not get to claim a scan date: stamping one made
         # a repository nobody had ever read look freshly scanned and clean,
         # which is how four of them stayed invisible for a week.
-        if str(entry.get("status", "ok")) != "failed":
+        status = str(entry.get("status", "ok"))
+        if status == "unchanged":
+            # Skipped because no branch moved.  Not a scan, so not a scan
+            # date: the full scan it was compared with still holds that.
+            repo.last_checked_at = seen_at
+            continue
+        if status != "failed":
             repo.last_scanned_at = seen_at
         else:
             failed_repos.add(full_name)
+        _remember_for_skipping(repo, entry, status)
         loaded = entry.get("code_rules_loaded")
         if isinstance(loaded, list) and loaded:
             rules_loaded[full_name] = {str(name).strip() for name in loaded

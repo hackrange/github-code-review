@@ -58,6 +58,14 @@ DEFAULTS = {
     "scan.include_archived":   (False, False, "Scan archived repositories too."),
     "scan.include_forks":      (False, False, "Scan forks too."),
     "scan.max_repos":          (0, False, "Stop after this many repositories. 0 means no limit."),
+    # Off by default: a skipped repository keeps last time's answer, and a
+    # new advisory against an unchanged lockfile waits for the full scan.
+    "scan.incremental":        (False, False,
+                                "Skip a repository when no branch has moved since its last "
+                                "full scan and nothing about the scan has changed."),
+    "scan.full_every_days":    (7, False,
+                                "Scan every repository in full at least this often, moved or "
+                                "not, so new advisories and rules reach unchanged code."),
     "scan.timeout_per_repo":   (3600, False, "Give up on a repository after this many seconds."),
     # The ceiling on the whole run, as opposed to one repository inside it.
     # This existed as an environment variable nobody could reach from here,
@@ -590,7 +598,8 @@ SECTIONS = [
                 "github.app_key"]),
     ("What to scan", ["scan.organizations", "scan.repositories",
                       "scan.exclude_repos", "scan.include_archived",
-                      "scan.include_forks", "scan.max_repos"]),
+                      "scan.include_forks", "scan.max_repos",
+                      "scan.incremental", "scan.full_every_days"]),
     ("Branches", ["branches.mode", "branches.include", "branches.exclude",
                   "branches.full_history", "branches.max_per_repo",
                   "branches.stale_days"]),

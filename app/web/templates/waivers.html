@@ -3,11 +3,11 @@
 {% block content %}
 <div class="page-head"><div><h1>Exceptions</h1>
   <div class="faint small">Requested, approved and expired.
-    {{ total }} in total{% if q or status %}, {{ shown }} shown{% endif %}.</div></div></div>
+    {{ total }} in total{% if q or status or sev %}, {{ shown }} shown{% endif %}.</div></div></div>
 
 {% macro pager() %}
 {% if pages > 1 %}
-{% set qs = 'q=' ~ q|urlencode ~ '&status=' ~ status ~ '&per=' ~ per %}
+{% set qs = 'q=' ~ q|urlencode ~ '&status=' ~ status ~ '&sev=' ~ sev ~ '&per=' ~ per %}
 <div class="flex-between" style="margin:.6rem 0">
   <div class="small faint">Page {{ page_no }} of {{ pages }}</div>
   <div class="page-actions">
@@ -38,6 +38,16 @@
     </select>
   </div>
   <div class="field">
+    <label for="sev">Grade</label>
+    <select id="sev" name="sev" data-autosubmit>
+      <option value="">Any</option>
+      {% for opt in ['critical', 'high', 'medium', 'low', 'info'] %}
+      <option value="{{ opt }}" {{ 'selected' if sev == opt }}>{{ opt }}</option>
+      {% endfor %}
+      <option value="lowered" {{ 'selected' if sev == 'lowered' }}>graded down since asked</option>
+    </select>
+  </div>
+  <div class="field">
     <label for="per">Rows</label>
     <select id="per" name="per" data-autosubmit>
       {% for n in [25, 50, 100, 250, 500] %}
@@ -46,7 +56,7 @@
     </select>
   </div>
   <button type="submit" class="btn">Search</button>
-  {% if q or status %}
+  {% if q or status or sev %}
   <a class="btn" href="{{ base }}/waivers">Clear</a>
   {% endif %}
 </form>
@@ -91,7 +101,7 @@
         <th class="nowrap"><input type="checkbox" id="bulk-select-page"
             title="Everything on this page you can act on"></th>
         {% endif %}
-        <th class="nowrap" title="The finding number, and the exception id under it">#</th><th>Status</th><th>Finding</th><th>Why</th><th>Asked by</th><th></th></tr></thead>
+        <th class="nowrap" title="The finding number, and the exception id under it">#</th><th class="nowrap" title="The finding's grade now">Grade</th><th>Status</th><th>Finding</th><th>Why</th><th>Asked by</th><th></th></tr></thead>
       <tbody>
       {% for w in rows %}
         {% set f = findings.get(w.finding_id) %}
@@ -110,6 +120,22 @@
           <td class="stack nowrap mono"><a href="{{ base }}/findings/{{ w.finding_id }}"
               title="Open finding {{ w.finding_id }}">{{ w.finding_id }}</a>
             <span class="sub" title="The exception id, as the API and E{{ w.id }} in the search know it">E{{ w.id }}</span></td>
+          {# One letter for the grade now.  When a later scan graded it down,
+             the grade it had when asked sits before it, because that is the
+             exception most likely to be no longer needed. #}
+          <td class="nowrap">
+            {% if f %}
+              {% set now_sev = f.severity.value %}
+              {% set asked = w.severity_asked or '' %}
+              {% set ranks = {'critical': 5, 'high': 4, 'medium': 3, 'low': 2, 'info': 1} %}
+              {% if asked and ranks.get(asked, 0) > ranks.get(now_sev, 0) %}
+                <span class="sev-dot {{ asked }} was" title="{{ asked|capitalize }} when the exception was asked for">{{ (asked[0]|upper) if asked != 'unknown' else '?' }}</span><span class="faint" aria-hidden="true">&rarr;</span>
+              {% endif %}
+              <span class="sev-dot {{ now_sev }}"
+                    title="{{ now_sev|capitalize }} now{% if asked and ranks.get(asked, 0) > ranks.get(now_sev, 0) %}, graded down since the exception was asked for, so it may no longer be needed{% endif %}">{{ (now_sev[0]|upper) if now_sev != 'unknown' else '?' }}</span>
+              {% if f.state.value == 'fixed' %}<span class="sub faint" title="The last scan did not find it">fixed</span>{% endif %}
+            {% endif %}
+          </td>
           <td class="stack nowrap">
             {% if w.status.value == 'approved' and w.expires_at and w.expires_at.replace(tzinfo=None) < now.replace(tzinfo=None) %}
               <span><span class="badge medium">expired</span></span>

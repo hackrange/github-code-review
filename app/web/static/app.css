@@ -322,6 +322,20 @@ td.reason { width: 40%; white-space: normal; overflow-wrap: anywhere; }
 .badge.ok       { background: var(--ok-bg);   color: var(--ok); }
 .badge.waived   { background: var(--bg-sunk); color: var(--text-faint); }
 .badge.pending  { background: var(--warn-bg); color: var(--warn); }
+/* One letter for a grade, where a full badge would crowd the row. */
+.sev-dot {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 1.35rem; height: 1.35rem; border-radius: 50%;
+    font-size: .72rem; font-weight: 700; line-height: 1;
+    border: 1px solid transparent; vertical-align: middle;
+}
+.sev-dot.critical { background: var(--bad);    color: #fff; }
+.sev-dot.high     { background: var(--bad-bg); color: var(--bad); border-color: var(--bad); }
+.sev-dot.medium   { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+.sev-dot.low      { background: var(--info-bg); color: var(--info); border-color: var(--info); }
+.sev-dot.info,
+.sev-dot.unknown  { background: var(--bg-sunk); color: var(--text-soft); border-color: var(--border); }
+.sev-dot.was      { opacity: .55; }
 .badge.ai       { background: transparent; color: var(--info); border-color: var(--info);
                   text-decoration: none; }
 

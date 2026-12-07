@@ -453,6 +453,13 @@ class Repository(Base):
     # is there, as of the last scan.  What the staleness report reads.  Empty
     # until a scan from a release that records it.
     branch_dates = Column(LONG_JSON, default="{}")
+    # For skipping a repository nothing has changed in.  A digest of every
+    # branch head on the host at the last full scan, and a digest of what that
+    # scan was (code, engines, settings, scope).  Blank means never skip.
+    remote_heads_digest = Column(String(64), default="")
+    scan_fingerprint = Column(String(64), default="")
+    # When a run last found it unchanged and skipped it.  Not a scan date.
+    last_checked_at = Column(DateTime(timezone=True))
     # Whether a dynamic pass could run against this repository, and why not
     # when it could not.  Read only: nothing is built and nothing is started.
     dast_verdict = Column(String(16), default="")
@@ -1038,6 +1045,9 @@ class Waiver(Base):
     # admin may answer by approving this or by narrowing the scan scope.
     # Never on a credential: a key works wherever it was pushed.
     category = Column(String(32), default="")
+    # The finding's grade when this was asked for.  A later scan can grade it
+    # down, and then the exception may no longer be needed.
+    severity_asked = Column(String(16), default="")
 
     requested_by = Column(String(120), nullable=False)
     requested_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -1320,6 +1330,8 @@ class ScanRun(Base):
     # repository was examined and the rest was not, and the report says which
     # passes finished.
     repositories_partial = Column(Integer, default=0)
+    # Skipped because no branch moved since a matching full scan.
+    repositories_unchanged = Column(Integer, default=0)
     branches = Column(Integer, default=0)
     findings_new = Column(Integer, default=0)
     findings_updated = Column(Integer, default=0)
@@ -3005,6 +3017,13 @@ def _touch_findings(session, _context, _instances) -> None:
             if finding is not None and (obj in session.new
                                         or session.is_modified(obj)):
                 finding.updated_at = now
+            # Every way an exception is asked for sets requested_at, so the
+            # grade is taken here rather than at each of them.
+            if finding is not None and (
+                    obj in session.new
+                    or sa_inspect(obj).attrs.requested_at.history.has_changes()):
+                obj.severity_asked = getattr(finding.severity, "value",
+                                             finding.severity or "") or ""
 
 
 def _install_touch_hook() -> None:

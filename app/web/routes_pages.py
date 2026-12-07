@@ -1986,8 +1986,8 @@ def finding_detail(finding_id: int, request: Request, msg: str = "",
 
 
 @router.get("/waivers")
-def waivers(request: Request, q: str = "", status: str = "", page_no: int = 1,
-            per: int = 100, user: User = Depends(current_user)):
+def waivers(request: Request, q: str = "", status: str = "", sev: str = "",
+            page_no: int = 1, per: int = 100, user: User = Depends(current_user)):
     """Exceptions, filtered and paged.
 
     One waived finding tends to come with a hundred siblings: the same file, the
@@ -1998,6 +1998,9 @@ def waivers(request: Request, q: str = "", status: str = "", page_no: int = 1,
     wanted = (status or "").strip().lower()
     if wanted not in {"", "requested", "approved", "rejected", "revoked", "expired"}:
         wanted = ""
+    grade = (sev or "").strip().lower()
+    if grade not in {"", "critical", "high", "medium", "low", "info", "lowered"}:
+        grade = ""
     per = 100 if per not in (25, 50, 100, 250, 500) else per
     page_no = max(1, page_no)
 
@@ -2028,6 +2031,22 @@ def waivers(request: Request, q: str = "", status: str = "", page_no: int = 1,
                                Waiver.expires_at < now.replace(tzinfo=None))
         elif wanted:
             base = base.filter(Waiver.status == wanted)
+
+        # The grade now, or graded down since the exception was asked for,
+        # which is where one that is no longer needed tends to be.
+        if grade == "lowered":
+            from app.core.grouping import RANK
+            ranks = {k.value: v for k, v in RANK.items()}
+            pairs = (base.join(Finding, Finding.id == Waiver.finding_id)
+                     .filter(Waiver.severity_asked != "")
+                     .with_entities(Waiver.id, Waiver.severity_asked, Finding.severity).all())
+            lowered = [wid for wid, asked, now_sev in pairs
+                       if ranks.get(getattr(now_sev, "value", now_sev), 0) < ranks.get(asked, 0)]
+            base = base.filter(Waiver.id.in_(lowered or [0]))
+        elif grade:
+            graded = (shown.filter(Finding.severity == Severity(grade))
+                      .with_entities(Finding.id).scalar_subquery())
+            base = base.filter(Waiver.finding_id.in_(graded))
 
         if query:
             needle = f"%{query}%"
@@ -2076,7 +2095,7 @@ def waivers(request: Request, q: str = "", status: str = "", page_no: int = 1,
         context.update(active_page="waivers", rows=rows,
                        findings=findings_by_id,
                        now=now,
-                       q=query, status=wanted,
+                       q=query, status=wanted, sev=grade,
                        page_no=page_no, pages=pages, per=per, total=total,
                        shown=len(rows),
                        can_approve=rbac.can(user, "waiver.approve"),

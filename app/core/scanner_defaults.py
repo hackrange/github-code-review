@@ -466,6 +466,9 @@ TEMPLATE = {
             # comparing two runs by eye.  The order actually used is logged
             # either way, so a run stays reproducible.
             "randomize_order": True,
+            # Skip repositories with no moved branch since a matching full
+            # scan.  The app fills this in; known_file maps name to digest.
+            "incremental": {"enabled": False, "fingerprint": "", "known_file": ""},
             "parallel_repos": 4,
             "timeout_per_repo_sec": 3600,
             "exclusions": {

@@ -82,7 +82,7 @@
           <td class="stack nowrap">
             <span>{{ r.repositories }} repo{{ '' if r.repositories == 1 else 's' }}</span>
             <span class="sub">{{ r.branches }} branch{{ '' if r.branches == 1 else 'es' }}</span>
-            {% if r.repositories_failed or r.repositories_skipped or r.repositories_partial %}
+            {% if r.repositories_failed or r.repositories_skipped or r.repositories_partial or r.repositories_unchanged %}
             <span class="sub">
               {% if r.repositories_failed %}<span class="badge critical"
                 title="{{ r.log_excerpt.splitlines()[:3] | join(' | ') if r.log_excerpt }}">{{ r.repositories_failed }} failed</span>{% endif %}
@@ -92,6 +92,9 @@
               {% if r.repositories_partial %}<span class="badge medium"
                 title="Stopped part way; what each one had already found was kept. The report says which passes finished."
                 >{{ r.repositories_partial }} partial</span>{% endif %}
+              {% if r.repositories_unchanged %}<span class="badge"
+                title="No branch moved since their last full scan, so they were not read again and kept their findings as they were."
+                >{{ r.repositories_unchanged }} unchanged</span>{% endif %}
             </span>
             {% endif %}
           </td>

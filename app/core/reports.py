@@ -537,7 +537,7 @@ SBOM_COMBINED = {
 }
 
 
-def keep_sboms(scan_out_dir, reports_dir: Path = None) -> dict:
+def keep_sboms(scan_out_dir, reports_dir: Path = None, keep_slugs=()) -> dict:
     """Copy a finished scan's SBOMs next to the report files.
 
     Called before the scan's temporary directory goes away, including when the
@@ -547,8 +547,12 @@ def keep_sboms(scan_out_dir, reports_dir: Path = None) -> dict:
 
     Nothing here may raise.  A scan that worked must not be recorded as failed
     because a copy did not land.
+
+    keep_slugs names repositories this run skipped as unchanged: their files
+    from the last full scan stay.
     """
     kept = {"repositories": 0, "combined": 0}
+    keep_slugs = set(keep_slugs or ())
     try:
         scan_out_dir = Path(scan_out_dir)
         reports_dir = Path(reports_dir) if reports_dir else output_dir()
@@ -573,6 +577,9 @@ def keep_sboms(scan_out_dir, reports_dir: Path = None) -> dict:
                               if p.is_file() and p.suffix == ".json")
             if produced:
                 for old in target_dir.iterdir():
+                    if old.name.removesuffix(".json").removesuffix(".cdx") \
+                            .removesuffix(".spdx") in keep_slugs:
+                        continue
                     if old.is_file() and old.suffix == ".json":
                         try:
                             old.unlink()

@@ -101,7 +101,7 @@ def _write_resume_state(session, out_dir: Path, connection) -> Path:
 
 
 def build(session, out_dir: Path, orgs=None, repos=None, connection=None,
-          branch_names=None) -> Path:
+          branch_names=None, incremental: bool = False) -> Path:
     """Write a scanner config and give back the path.
 
     orgs and repos override what is stored, which is how a scan of one
@@ -388,10 +388,43 @@ def build(session, out_dir: Path, orgs=None, repos=None, connection=None,
     limits["retries"] = _int(session, "rate.retries", 5)
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    _incremental(session, document, out_dir, connection, incremental)
     path = out_dir / "scanner-config.json"
     path.write_text(json.dumps(document, indent=2), encoding="utf-8")
     path.chmod(stat.S_IRUSR | stat.S_IWUSR)
     return path
+
+
+def _incremental(session, document, out_dir: Path, connection, allowed: bool) -> None:
+    """The scan's fingerprint, and the repositories it may skip.
+
+    With the setting on, every run carries the fingerprint, so a full scan
+    records what it was.  The skip list only when the caller allows it too.
+    Off, nothing is recorded, and the first run after turning it on is full.
+    """
+    from app.core import incremental
+
+    scan = document["scan"]
+    entry = {"enabled": False, "fingerprint": "", "known_file": ""}
+    scan["incremental"] = entry
+    on = bool(store.get(session, "scan.incremental"))
+    if not on:
+        return
+    try:
+        entry["fingerprint"] = incremental.fingerprint(document, out_dir)
+    except Exception:                    # noqa: BLE001 - a full scan is always safe
+        log.warning("could not work out the scan fingerprint, scanning in full",
+                    exc_info=True)
+        return
+    if not allowed:
+        return
+    known = incremental.known(session, connection, entry["fingerprint"],
+                              scan.get("branch_scope") or {},
+                              _int(session, "scan.full_every_days", 7))
+    path = out_dir / "incremental-known.json"
+    path.write_text(json.dumps(known), encoding="utf-8")
+    path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    entry.update(enabled=True, known_file=str(path))
 
 
 def scanner_env(session, base_env: dict = None, connection=None) -> dict:
