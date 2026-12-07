@@ -132,6 +132,10 @@
           <td class="stack reason">
             <span>{{ w.reason[:140] }}{% if w.reason|length > 140 %}&hellip;{% endif %}</span>
             {% if w.ticket %}<span class="sub"><span class="badge">{{ w.ticket }}</span></span>{% endif %}
+            {% if waiver_kinds.is_false_positive(w.category) %}
+            <span class="sub"><span class="badge pending">false positive</span>
+              {{ waiver_kinds.FALSE_POSITIVE[w.category] }}</span>
+            {% endif %}
             {% if w.category == 'not_deployed' %}
             {# Asked as "this code does not ship".  Approving covers this one
                finding; an admin who agrees about the whole branch can change

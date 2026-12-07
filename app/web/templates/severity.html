@@ -61,6 +61,11 @@
         <input type="text" id="reason" name="reason"
                placeholder="links to images and stylesheets, no session on them">
       </div>
+      <div class="field">
+        <label for="expires">Until</label>
+        <input type="date" id="expires" name="expires"
+               title="Optional.  After this the grade stops applying and the findings go back to the engine's grade.">
+      </div>
       <button class="btn primary" type="submit">Save</button>
 
       {# The conditions after the first.
@@ -166,6 +171,7 @@
           <td class="stack nowrap">
             <span class="small">{{ r.created_by }}</span>
             <span class="sub">{{ r.created_at | dt('%Y-%m-%d') }}</span>
+            {% if r.expires_at %}<span class="sub">{{ 'ended' if r.id in expired_ids else 'until' }} {{ r.expires_at | dt('%Y-%m-%d') }}</span>{% endif %}
           </td>
           <td class="nowrap">
             {% if can_write %}

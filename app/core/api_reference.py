@@ -10,6 +10,7 @@ going missing from the docs.
 from __future__ import annotations
 
 from app.config import VERSION
+from app.core import waiver_kinds
 
 SEVERITIES = ["critical", "high", "medium", "low", "info", "unknown"]
 
@@ -319,9 +320,10 @@ def endpoints() -> list:
                 {"name": "ticket", "type": "string", "required": False,
                  "description": "A ticket number to tie it to."},
                 {"name": "category", "type": "string", "required": False,
-                 "enum": ["", "not_deployed"],
-                 "description": "Empty for an accepted risk, or not_deployed for "
-                                "code that never ships.  Not allowed on a credential."},
+                 "enum": list(waiver_kinds.CATEGORIES),
+                 "description": "Empty for an accepted risk, not_deployed for code "
+                                "that never ships (not allowed on a credential), or "
+                                "fp:<reason> for a false positive."},
                 {"name": "external_ref", "type": "string", "required": False,
                  "description": "Your own id for it, up to 64 letters, digits, "
                                 "colons, underscores or dashes.  Returned with "
@@ -378,8 +380,9 @@ def endpoints() -> list:
                 {"name": "ticket", "type": "string", "required": False,
                  "description": "A ticket number to tie it to."},
                 {"name": "category", "type": "string", "required": False,
-                 "enum": ["", "not_deployed"],
-                 "description": "Empty for an accepted risk, or not_deployed."},
+                 "enum": list(waiver_kinds.CATEGORIES),
+                 "description": "Empty for an accepted risk, not_deployed, or "
+                                "fp:<reason> for a false positive."},
             ],
             "body_example": {"expires": "2027-03-31", "ticket": "SEC-1300"},
             "example": {"id": 77, "finding": 4182, "status": "requested",

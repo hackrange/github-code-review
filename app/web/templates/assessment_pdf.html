@@ -320,6 +320,7 @@
     {% set w = i.waiver or {} %}
     <tr><td class="k">Why it is waived</td><td>{{ (w.reason or "No reason was recorded.") | sentence_spaced }}
       {%- if w.category == 'not_deployed' %}  Waived as code that is not deployed.{% endif %}
+      {%- if w.category and w.category.startswith('fp:') %}  Waived as a false positive: {{ waiver_kinds.FALSE_POSITIVE.get(w.category, 'another reason') }}.{% endif %}
       {%- if w.by %}  {{ "Approved by " ~ w.by }}{% if w.until %}{{ ", until " ~ w.until }}{% endif %}.{% elif w.until %}  {{ "Until " ~ w.until }}.{% endif %}
       {%- if w.ticket %}  Ticket {{ w.ticket }}.{% endif %}
       {{- "  The risk is accepted, not removed." }}</td></tr>

@@ -1455,6 +1455,9 @@ class SeverityRule(Base):
 
     created_by = Column(String(120), default="")
     created_at = Column(DateTime, default=utcnow)
+    # Past this the grade stops applying, so a declared intent such as a
+    # training lab is looked at again.  Empty is forever.
+    expires_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class ApiToken(Base):

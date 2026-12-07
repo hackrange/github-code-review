@@ -119,6 +119,30 @@
 </div>
 
 <div class="card">
+  <div class="card-head">Rules people said were wrong</div>
+  <div class="card-body">
+    {% if false_positives %}
+    <table>
+      <thead><tr><th>Rule</th><th class="nowrap">False positives</th><th>Why</th></tr></thead>
+      <tbody>
+        {% for r in false_positives %}
+        <tr>
+          <td><a href="{{ base }}/findings?q={{ r.rule | urlencode }}">{{ r.rule }}</a></td>
+          <td>{{ r.total }}</td>
+          <td class="small">{% for x in r.reasons %}{{ x.text }} ({{ x.count }}){% if not loop.last %}; {% endif %}{% endfor %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="faint small">No finding has been marked a false positive yet.  Ask for an
+      exception on a finding and pick a false positive kind, and it is counted here
+      against its rule.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
   <div class="card-body">
     <p class="faint small">
       <strong>Regrade</strong> keeps every finding and moves it down the list.

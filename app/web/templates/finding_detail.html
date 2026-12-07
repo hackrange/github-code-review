@@ -1051,6 +1051,11 @@
             <span class="faint small">{{ 'set on this repository' if repo_info[field]['from'] == 'repository' else 'from the connection' }}</span>
           {% else %}
             <span class="faint">nobody has said</span>
+            {% if field == 'sensitivity' and (can_tag or can_propose) %}
+            <div class="small">So every risk score in this repository is a guess.
+              {{ 'Tick what it holds under Edit below' if can_tag else 'Propose what it holds below' }},
+              and its findings are scored against that from the next scan.</div>
+            {% endif %}
           {% endif %}
         </td></tr>
         {% endfor %}
@@ -1215,15 +1220,15 @@
             style="margin-top:.5rem;max-width:70ch">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="back" value="finding">
-        {% if f.kind.value != 'credential' %}
         <div class="field">
           <label for="edit-category">Kind of exception</label>
           <select id="edit-category" name="category">
-            <option value="" {{ 'selected' if not waiver.category }}>Accepted risk</option>
-            <option value="not_deployed" {{ 'selected' if waiver.category == 'not_deployed' }}>Not in scope: this code does not get deployed</option>
+            {% for key, text in waiver_kinds.CATEGORIES.items()
+                 if not (key == 'not_deployed' and f.kind.value == 'credential') %}
+            <option value="{{ key }}" {{ 'selected' if (waiver.category or '') == key }}>{{ text }}</option>
+            {% endfor %}
           </select>
         </div>
-        {% endif %}
         <div class="field">
           <label for="edit-reason">Why is this acceptable</label>
           <textarea id="edit-reason" name="reason" required minlength="20"
@@ -1433,19 +1438,18 @@
           {%- if f.kind.value != 'credential' %}  "Not in scope: this code does not get deployed" does not apply here, because the scan reached it on a running site.{% endif %}
         </div>
         {% endif %}
-        {% if f.kind.value != 'credential' %}
-        {# Not offered on a credential.  A key works whether or not the code
-           it sits in is ever deployed. #}
+        {# Not deployed is not offered on a credential: a key works wherever it was pushed. #}
         <div class="field">
           <label for="category">Kind of exception</label>
           <select id="category" name="category">
-            <option value="">Accepted risk</option>
-            <option value="not_deployed">Not in scope: this code does not get deployed</option>
+            {% for key, text in waiver_kinds.CATEGORIES.items()
+                 if not (key == 'not_deployed' and f.kind.value == 'credential') %}
+            <option value="{{ key }}">{{ text }}</option>
+            {% endfor %}
           </select>
           <span class="faint small">Either way an admin reviews it before
-            anything changes.</span>
+            anything changes.  A false positive is counted against its rule.</span>
         </div>
-        {% endif %}
         <div class="field">
           <label for="reason">Why is this acceptable</label>
           <textarea id="reason" name="reason" required minlength="20" maxlength="2000"></textarea>

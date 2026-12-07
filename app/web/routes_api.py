@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
+from app.core import waiver_kinds
 from app.core import live, rbac
 from app.core.audit import record
 from app.core.db import session_scope
@@ -89,8 +90,7 @@ def _back_with(where: str, message: str, kind: str = "ok") -> str:
 
 
 # The kinds of exception somebody can ask for, by what is stored.
-WAIVER_CATEGORIES = {"": "Accepted risk",
-                     "not_deployed": "Not in scope: this code does not get deployed"}
+WAIVER_CATEGORIES = waiver_kinds.CATEGORIES
 
 
 def _waiver_category(raw) -> str:
@@ -3340,6 +3340,8 @@ async def add_severity_rule(request: Request, user: User = Depends(current_user)
     from app.core import settings_store as sev_store, severity_rules
 
     form = await request.form()
+    expires_raw = str(form.get("expires", "") or "").strip()
+    expires_at = _parse_expiry(expires_raw) if expires_raw else None
     # The conditions after the first.  Four slots, posted whether they were
     # filled in or not, and an empty pair is somebody not using that slot
     # rather than a mistake.
@@ -3364,7 +3366,8 @@ async def add_severity_rule(request: Request, user: User = Depends(current_user)
                 label for label in sev_store.sensitivity_labels(db)
                 if _checked(form, f"unless:{label}")),
             conditions=extra,
-            combine=str(form.get("combine", "all") or "all"))
+            combine=str(form.get("combine", "all") or "all"),
+            expires_at=expires_at)
         if row is None:
             return redirect(f"/severity?msg={quote(why)}&kind=error")
         described = severity_rules.describe(row)

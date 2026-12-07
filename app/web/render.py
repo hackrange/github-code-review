@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from app.config import APP_NAME, VERSION, settings
+from app.core import waiver_kinds
 
 _TEMPLATES = Path(__file__).resolve().parent / "templates"
 
@@ -57,6 +58,7 @@ def asset_v(name: str) -> str:
 
 
 env.globals["asset_v"] = asset_v
+env.globals["waiver_kinds"] = waiver_kinds
 
 
 def _zone():

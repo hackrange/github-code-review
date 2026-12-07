@@ -181,7 +181,7 @@ def _clean_condition(field: str, value: str) -> tuple:
 
 def add(session, match_type: str, pattern: str, severity, actor: str = "",
         reason: str = "", unless_sensitivity: str = "",
-        conditions=None, combine: str = "all") -> tuple:
+        conditions=None, combine: str = "all", expires_at=None) -> tuple:
     """-> (row, why not).  One override per set of conditions.
 
     `conditions` are the ones after the first, as (field, value) pairs or as
@@ -237,8 +237,23 @@ def add(session, match_type: str, pattern: str, severity, actor: str = "",
     row.reason = (reason or "")[:2000]
     row.unless_sensitivity = (unless_sensitivity or "")[:400]
     row.created_by = actor or ""
+    row.expires_at = expires_at
     session.flush()
     return row, ""
+
+
+def expired(row, now=None) -> bool:
+    """Whether this rule's end date has passed."""
+    from datetime import timezone
+
+    from app.core.models import utcnow
+
+    end = getattr(row, "expires_at", None)
+    if end is None:
+        return False
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    return end < (now or utcnow())
 
 
 def _conditions_of(row) -> list:
@@ -306,6 +321,8 @@ def as_map(session) -> dict:
         except ValueError:          # a typo here must not take a scan down
             log.warning("shipped severity for %s is not a severity", pattern)
     for row in all_rules(session):
+        if expired(row):
+            continue
         if row.match_type in ("rule", "cwe") and not _conditions_of(row):
             out.setdefault(row.match_type, {})[row.pattern.strip().lower()] = (
                 row.severity, _tags(row.unless_sensitivity))

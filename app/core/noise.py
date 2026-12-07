@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from sqlalchemy import case, func
 
-from app.core.models import Finding, FindingKind, FindingState, Severity
+from app.core.models import Finding, FindingKind, FindingState, Severity, Waiver, WaiverStatus
 
 # Below this a rule is not making noise, it is just present.  A page of two
 # hundred rules with one finding each is the problem this page exists to
@@ -112,3 +112,29 @@ def summary(session, user, rows: list) -> dict:
         "top_ten": top_ten,
         "top_ten_share": round(100 * top_ten / total) if total else 0,
     }
+
+
+def false_positives(session, user, limit: int = 20) -> list:
+    """-> rules people most often said were wrong, with the reasons they gave.
+
+    Counts approved and pending false positive exceptions.  The rule closed
+    this way most often is the next one to tune.
+    """
+    from app.core import waiver_kinds
+
+    query = (session.query(Finding.rule, Waiver.category, func.count(Waiver.id))
+             .join(Waiver, Waiver.finding_id == Finding.id)
+             .filter(Waiver.category.like("fp:%"),
+                     Waiver.status.in_([WaiverStatus.APPROVED, WaiverStatus.REQUESTED]),
+                     Finding.rule.isnot(None), Finding.rule != ""))
+    query = _scope(session, query, user)
+    by_rule = {}
+    for rule, category, count in query.group_by(Finding.rule, Waiver.category).all():
+        row = by_rule.setdefault(rule, {"rule": rule, "total": 0, "reasons": []})
+        row["total"] += int(count or 0)
+        row["reasons"].append({"key": category, "count": int(count or 0),
+                               "text": waiver_kinds.FALSE_POSITIVE.get(category, category)})
+    out = sorted(by_rule.values(), key=lambda r: (-r["total"], r["rule"]))[:limit]
+    for row in out:
+        row["reasons"].sort(key=lambda r: -r["count"])
+    return out

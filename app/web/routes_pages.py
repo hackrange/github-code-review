@@ -634,6 +634,7 @@ def _filtered_findings(db, user, params, model=None):
             | Finding.rule.ilike(like)
             | Finding.title.ilike(like)
             | Finding.package_name.ilike(like)
+            | Finding.image_ref.ilike(like)
             | Finding.package_version.ilike(like)
             | Finding.vulnerability_id.ilike(like)
             | Finding.cwe.ilike(like)
@@ -3954,6 +3955,8 @@ def severity_page(request: Request, msg: str = "", kind: str = "",
                        prefill_rule=clean_text(rule, "Rule", limit=200,
                                                required=False),
                        rules=rules,
+                       expired_ids={row.id for row in rules
+                                    if severity_rules.expired(row)},
                        # What each rule is, as a sentence, and how much of the
                        # estate it covers.  A rule is a decision about a set
                        # nobody can see from the page it is written on.
@@ -4858,6 +4861,19 @@ def triage_page(request: Request, msg: str = "", kind: str = "",
         return page(request, "triage.html", **context)
 
 
+@router.get("/actions")
+def actions_page(request: Request, user: User = Depends(current_user)):
+    """The open work list as the changes that close it, worst first."""
+    rbac.require(user, "findings.read")
+    from app.core import actions
+
+    with session_scope() as db:
+        result = actions.build(rbac.visible_findings(db, user))
+        context = _shared(db, user)
+        context.update(active_page="actions", **result)
+        return page(request, "actions.html", **context)
+
+
 @router.get("/noise")
 def noise_page(request: Request, msg: str = "", kind: str = "",
                only: str = "", user: User = Depends(current_user)):
@@ -4875,6 +4891,7 @@ def noise_page(request: Request, msg: str = "", kind: str = "",
     with session_scope() as db:
         rows = noise.ranked(db, user, kind=only)
         totals = noise.summary(db, user, rows)
+        false_positives = noise.false_positives(db, user)
 
         # What is already set aside, so a row does not offer to do it twice.
         muted = set(rule_mutes.effective(db))
@@ -4889,6 +4906,7 @@ def noise_page(request: Request, msg: str = "", kind: str = "",
         context.update(
             active_page="noise",
             rows=rows,
+            false_positives=false_positives,
             totals=totals,
             only=only,
             kinds=[k.value for k in FindingKind],

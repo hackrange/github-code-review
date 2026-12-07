@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}What to do &middot; Git Code Review{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>What to do</h1>
+    <div class="faint small">The open work list as the changes that close it.
+      One rebuild clears a stale base image, one upgrade clears every advisory
+      it answers, and rules that agree on the same lines are one fix.  Nothing
+      is merged in the findings themselves; each line links to them.</div></div>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <p class="small"><strong>{{ total }}</strong> open findings come down to
+      <strong>{{ action_count }}</strong> changes{% if quiet_total %}, plus
+      <strong>{{ quiet_total }}</strong> low or informational{% endif %}.
+      {% if trimmed %}<span class="faint">Only the worst {{ total }} were read.</span>{% endif %}</p>
+    <table>
+      <thead><tr><th>Change</th><th class="nowrap">Findings</th><th>Grade</th><th>Rules and engines</th></tr></thead>
+      <tbody>
+        {% for a in actions %}
+        <tr>
+          <td><a href="{{ base }}{{ a.link }}">{{ a.title }}</a>
+            {% if a.exploited %}<span class="badge critical">known exploited</span>{% endif %}
+            {% if a.detail %}<div class="faint small">{{ a.detail }}</div>{% endif %}</td>
+          <td>{{ a.count }}</td>
+          <td><span class="badge {{ a.severity.value }}">{{ a.severity.value }}</span></td>
+          <td class="small">{{ a.rules[:4] | join(', ') }}{% if a.rules | length > 4 %} and {{ a.rules | length - 4 }} more{% endif %}
+            {% if a.engines %}<div class="faint">{{ a.engines | join(', ') }}</div>{% endif %}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="faint small">Nothing on the work list above low.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if more %}<p class="faint small">{{ more }} more changes, smaller than these.</p>{% endif %}
+    {% if quiet_total %}
+    <p class="faint small">Low and informational:
+      {% for k, n in quiet | dictsort %}{{ n }} {{ k }}{% if not loop.last %}, {% endif %}{% endfor %}.
+      <a href="{{ base }}/findings?severity=low">See them</a>.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
