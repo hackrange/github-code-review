@@ -971,6 +971,15 @@ derive_secret_facts() {
         | if $n == 0 then 0
           else ($c | group_by(.) | map(length / $n) | map(-(. * log2)) | add)
           end;
+      # An unquoted column name in a SQL file: UPPER_SNAKE or lower_snake words,
+      # or a PascalCase name only after a table alias.  Each word is letters then
+      # digits, so a random token such as PROD_X7K2M9Q4WZ never fits.
+      def sql_column_ref($s; $m; $f):
+        ($f | test("[.](sql|bteq|ddl|dml|prc|pks|pkb|tpt)$"; "i"))
+        and $s != "" and ($m | contains($s))
+        and (($m | split($s) | .[0] | .[-1:]) | test("[\u0027\"`]") | not)
+        and (($s | test("^([A-Za-z_]+[0-9]*[.]){0,3}([A-Z]+[0-9]*(_([A-Z]+[0-9]*|[0-9]+))+|[a-z]+[0-9]*(_([a-z]+[0-9]*|[0-9]+))+)$"))
+             or ($s | test("^([A-Za-z_]+[0-9]*[.]){1,3}[A-Za-z][a-z]*[0-9]*([A-Z]+[a-z]+[0-9]*)+$")));
       # The name the value is assigned to, from the matched text.
       def assigned_name($s):
         if ($s != "" and contains($s)) then split($s) | .[0]
@@ -1017,6 +1026,9 @@ derive_secret_facts() {
           # the comma as an assignment and the next statement as the value.
           code_expression: ((.detector // "") == "generic-api-key"
             and ($s | test("^[A-Za-z_$][A-Za-z0-9_$]*=[A-Za-z_$][A-Za-z0-9_$]*([.][A-Za-z_$][A-Za-z0-9_$]*)+$"))),
+          # SQL such as ON t1.CUST_KEY = t2.CUST_KEY: the rule sees "key" in the
+          # column name and reads the other column as the value.
+          sql_column_reference: ((.detector // "") == "generic-api-key" and sql_column_ref($s; ._match // ""; .file // "")),
           # The value is the next key in a JSON object.  See _object_key_neighbor.
           object_key: $objkey,
           # A Mule element id or Anypoint path id.  See _mule_identifier.

@@ -442,6 +442,8 @@ triage_findings() {
         | ($f.object_key // false) as $objkey
         # The next statement of minified code, such as s=a.ariaDescribedBy.
         | ($f.code_expression // false) as $codexpr
+        # A column name in SQL, such as t2.CUST_KEY after ON t1.CUST_KEY =.
+        | ($f.sql_column_reference // false) as $sqlcol
         # A Mule Studio doc:id, or an org or environment id in an Anypoint URL.
         | ($f.mule_identifier // "") as $muleid
         | ($muleid != "") as $docid
@@ -467,7 +469,7 @@ triage_findings() {
         | ($f.named_digest // false) as $ndigest
 
         | (if $f.verified then "confirmed"
-           elif $pat_hit or $too_uniform or $jwt_stub or $digest or $ndigest or $pubkey or $url_stub or $objkey or $codexpr or $docid then "placeholder"
+           elif $pat_hit or $too_uniform or $jwt_stub or $digest or $ndigest or $pubkey or $url_stub or $objkey or $codexpr or $sqlcol or $docid then "placeholder"
            elif $too_short or ($low_entropy and ($tri.drop_unverified_below_entropy // true)) then "placeholder"
            elif $noisy_path then "low"
            else "probable" end) as $verdict
@@ -481,6 +483,7 @@ triage_findings() {
               elif $pubkey then "public_key"
               elif $objkey then "json_object_key"
               elif $codexpr then "code_expression"
+              elif $sqlcol then "sql_column_reference"
               elif $docid then "mule_identifier"
               elif ($f.mule_ciphertext // false) then "encrypted_value"
               elif $verdict == "placeholder" then "placeholder_or_test_value"
@@ -503,6 +506,7 @@ triage_findings() {
               elif $pubkey then "a \($f.public_key_type) public key, which is meant to be shared and opens nothing"
               elif $objkey then "the next key in a JSON object, read as a value because the entry before it ends in a keyword"
               elif $codexpr then "a line of code, a name assigned from another name, read as a value because the rule takes a comma as an equals sign"
+              elif $sqlcol then "a column name in SQL, read as a value because the column beside it has key or token in its name"
               elif $muleid == "doc_id" then "a Mule Studio element id, doc:id, which names a step in a flow"
               elif $docid then "an Anypoint organization or environment id, part of an Anypoint URL"
               elif ($f.mule_ciphertext // false) and ($f.mule_key_location // "") != "" then
@@ -528,6 +532,7 @@ triage_findings() {
               url_stand_in: $url_stub,
               object_key: $objkey,
               code_expression: $codexpr,
+              sql_column_reference: $sqlcol,
               mule_doc_id: ($muleid == "doc_id"),
               anypoint_path_id: ($muleid == "anypoint_path"),
               non_production_path: $noisy_path

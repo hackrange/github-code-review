@@ -911,6 +911,10 @@ def _set_aside_placeholders(session, document, seen_at, seen_fingerprints) -> in
          "s=a.ariaDescribedBy, not a value.  The name before it holds a word "
          "like key, and the rule read the comma between them as an equals "
          "sign"),
+        ("sql_column_reference",
+         "it is a column name in SQL, such as t2.CUST_KEY, not a value.  The "
+         "column beside it has a word like key in its name, and the rule read "
+         "the = or comma between them as an assignment"),
         ("mule_doc_id",
          "it is a Mule Studio element id, the doc:id that names a step in a "
          "flow.  Every place it appears in the file it is a doc:id, and an "
