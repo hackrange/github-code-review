@@ -184,7 +184,36 @@ def sbom_bundle(entries: list) -> dict:
             "repositories": repositories}
 
 
-def salvage(session, results_dir) -> dict:
+def drop_superseded(session, entries: list, started_at) -> list:
+    """Leave out repositories read in again since this run started.
+
+    Their newer results stand; replaying older ones would reopen or close
+    findings on stale evidence.
+    """
+    if started_at is None:
+        return entries
+    from app.core.models import Repository
+
+    def naive(value):
+        return value.replace(tzinfo=None) if value.tzinfo else value
+
+    since = naive(started_at)
+    names = [(e.get("repository") or {}).get("full_name") for e in entries
+             if isinstance(e.get("repository"), dict)]
+    newer = {name for name, when in
+             session.query(Repository.full_name, Repository.last_scanned_at)
+             .filter(Repository.full_name.in_([n for n in names if n])).all()
+             if when is not None and naive(when) > since}
+    kept = [e for e in entries
+            if not (isinstance(e.get("repository"), dict)
+                    and e["repository"].get("full_name") in newer)]
+    if newer:
+        log.info("left out %d repository(ies) scanned again since the run "
+                 "started", len(entries) - len(kept))
+    return kept
+
+
+def salvage(session, results_dir, started_at=None) -> dict:
     """Ingest whatever finished.  -> what was kept, or why nothing was.
 
     Safe to call on a run that completed normally: there is nothing to add,
@@ -192,7 +221,7 @@ def salvage(session, results_dir) -> dict:
     """
     from app.core.ingest import ingest_components, ingest_report
 
-    entries = read_entries(results_dir)
+    entries = drop_superseded(session, read_entries(results_dir), started_at)
     if not entries:
         return {"repositories": 0, "reason": "nothing had finished"}
 

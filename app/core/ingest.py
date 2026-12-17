@@ -594,7 +594,9 @@ def adopt_code_rows(session, finding, marker: str, row: dict, counts: dict):
     if finding is None:
         finding = olds.pop(0)
         finding.kind = FindingKind.CREDENTIAL
-        finding.fingerprint = marker
+        # Another repository may already hold the plain key for this value.
+        finding.fingerprint = credential_fingerprint_for_new(
+            session, marker, row["repository"])
         if finding.state == FindingState.FIXED:
             finding.state = reopened_state(session, finding)
             finding.resolved_at = None

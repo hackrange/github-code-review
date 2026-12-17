@@ -452,7 +452,7 @@ def salvage_interrupted() -> int:
                     _drop_results(directory)
                     continue
 
-                kept = salvage(db, directory)
+                kept = salvage(db, directory, started_at=run.started_at)
                 if kept.get("repositories"):
                     kept_runs += 1
                     run.repositories = kept["repositories"]
