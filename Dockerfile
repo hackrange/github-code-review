@@ -28,10 +28,13 @@ RUN apt-get update && apt-get -y upgrade && apt-get install -y --no-install-reco
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /wheels
-COPY requirements.txt requirements-scanner.txt requirements-dast.txt ./
+COPY requirements.txt requirements-scanner.txt requirements-scanner-overrides.txt \
+     requirements-dast.txt ./
 # Three sets, built separately, because they resolve separately.
 RUN python3 -m pip wheel --wheel-dir /wheels/app -r requirements.txt \
  && python3 -m pip wheel --wheel-dir /wheels/scanner -r requirements-scanner.txt \
+ && python3 -m pip wheel --no-deps --wheel-dir /wheels/scanner-overrides \
+        -r requirements-scanner-overrides.txt \
  && python3 -m pip wheel --wheel-dir /wheels/dast -r requirements-dast.txt
 # A current pip for the three venvs.  The one Ubuntu's venv ships lags.
 ARG PIP_VERSION=26.3
@@ -224,7 +227,8 @@ RUN set -eux; \
 # Python packages go in their own venv.  Ubuntu marks the system python as
 # externally managed, and arguing with that just breaks later apt upgrades.
 COPY --from=builder /wheels /wheels
-COPY requirements.txt requirements-scanner.txt requirements-dast.txt /tmp/
+COPY requirements.txt requirements-scanner.txt requirements-scanner-overrides.txt \
+     requirements-dast.txt /tmp/
 RUN python3 -m venv /opt/gcr/venv \
     && /opt/gcr/venv/bin/python -m pip install --no-index --find-links=/wheels/pip --upgrade pip \
     && /opt/gcr/venv/bin/pip install --no-index --find-links=/wheels/app \
@@ -233,6 +237,9 @@ RUN python3 -m venv /opt/gcr/venv \
     && /opt/gcr/scanner-venv/bin/python -m pip install --no-index --find-links=/wheels/pip --upgrade pip \
     && /opt/gcr/scanner-venv/bin/pip install --no-index --find-links=/wheels/scanner \
            -r /tmp/requirements-scanner.txt \
+    && /opt/gcr/scanner-venv/bin/pip install --no-index --no-deps \
+           --find-links=/wheels/scanner-overrides -r /tmp/requirements-scanner-overrides.txt \
+    && /opt/gcr/scanner-venv/bin/semgrep --version \
     && python3 -m venv /opt/gcr/dast-venv \
     && /opt/gcr/dast-venv/bin/python -m pip install --no-index --find-links=/wheels/pip --upgrade pip \
     && /opt/gcr/dast-venv/bin/pip install --no-index --find-links=/wheels/dast \
@@ -244,7 +251,7 @@ RUN python3 -m venv /opt/gcr/venv \
     && chmod -R a+rX /opt/gcr/browsers \
     && wapiti --version && sqlmap --version \
     && rm -rf /wheels /tmp/requirements.txt /tmp/requirements-scanner.txt \
-              /tmp/requirements-dast.txt
+              /tmp/requirements-scanner-overrides.txt /tmp/requirements-dast.txt
 
 # It runs as a normal user.  Nothing here needs root, and this thing clones
 # code it did not write.

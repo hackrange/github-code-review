@@ -6,6 +6,13 @@ moved.
 
 ## 2026-12-17
 
+**No open advisories in the scanning tools.**  The scan proxy moves to
+mitmproxy 12.3.2 with tornado 6.6.1, which clears the four tornado advisories.
+The code scanner gets mcp 1.30.0 and wcmatch 13.0.1 in place of the older
+versions semgrep asks for, which clears the last six.  semgrep only uses
+wcmatch to match rule paths, and it matches them exactly as before.  The same
+code scans and DAST checks were run before and after, with the same results.
+
 **Web search for tools that use the AI model.**  When the custom provider's
 gateway offers a web search endpoint, set its address, request body and result
 path on the AI page and press Test web search.  Then a tool calling

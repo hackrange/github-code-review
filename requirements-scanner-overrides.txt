@@ -1,0 +1,6 @@
+# Installed with --no-deps over semgrep's exact pins, which carry advisories.
+# Drop a line once semgrep allows that version itself.
+
+mcp==1.30.0
+wcmatch==13.0.1
+bracex==3.3

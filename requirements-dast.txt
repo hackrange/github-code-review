@@ -4,7 +4,7 @@
 # playwright with it, and neither has any business near the web app or
 # semgrep.  Only used when External sites is switched on in Settings.
 #
-#     Last reviewed: 3 November 2026
+#     Last reviewed: 17 December 2026
 
 # A crawler that attacks what it finds: SQL, command and XXE injection, XSS,
 # SSRF, open redirects and more.  The standard profile and up.
@@ -16,3 +16,8 @@ sqlmap==1.10.11
 # wapiti needs it anyway, and its install command fetches the headless
 # Chromium the screenshots are taken with.
 playwright==1.64.1
+
+# The scan proxy.  Pinned past the versions wapiti would pick, for the tornado
+# advisories fixed in 6.6 and 6.6.1.
+mitmproxy==12.3.2
+tornado==6.6.1
