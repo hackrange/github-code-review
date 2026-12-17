@@ -213,7 +213,8 @@
        next question is always the Dockerfile, and until this the page could
        name the image and offer no way to reach the file that asks for it. #}
     {% set repo_home = repo_info.html_url | web_url if repo_info else '' %}
-    {% if repo_home and not f.file_path %}
+    {# An image path is not a repository path, so the repository is the link. #}
+    {% if repo_home and (not f.file_path or f.image_ref) %}
     {# Straight to the Dockerfile where there is one.  A vulnerable package
        that arrived in a base image is a question about one file, and landing
        somebody on the front page of a repository to go and find it is most of
