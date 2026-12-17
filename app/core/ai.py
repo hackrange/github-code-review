@@ -77,6 +77,19 @@ SETTINGS = {
                                 "Where the answer is in the reply, as a dotted path "
                                 "such as output_text or choices.0.message.content. "
                                 "Empty tries the common shapes."),
+    # Optional web search through the same gateway, for API callers that ask
+    # for it.  Uses the custom headers above, so there is no second secret.
+    "ai.search_url":           ("", False,
+                                "A web search endpoint the gateway offers. Empty "
+                                "for none."),
+    "ai.search_template":      ("", False,
+                                "The search request body, as JSON or a curl "
+                                "--data-raw line. {query} is replaced with the "
+                                "search."),
+    "ai.search_response_path": ("", False,
+                                "Where the result text is in the reply, as a "
+                                "dotted path. Empty tries result_text and the "
+                                "common shapes."),
     "ai.max_tokens":           (16000, False, "The longest answer to accept."),
     "ai.timeout":              (300, False, "Seconds to wait for an answer."),
     # What the service itself will write in one answer, thinking included.
@@ -193,6 +206,18 @@ def read_form(form, text, number, url, checked) -> dict:
     response_path = text(form.get("ai.custom_response_path"), "Answer path", 200)
     if response_path and not re.fullmatch(r"[A-Za-z0-9_.-]+", response_path):
         raise ValueError("The answer path is field names and numbers separated by dots.")
+    search_template = str(form.get("ai.search_template", "")).replace("\r\n", "\n").strip()
+    problem = _search_template_problem(search_template)
+    if problem:
+        raise ValueError(problem)
+    search_path = text(form.get("ai.search_response_path"), "Search result path", 200)
+    if search_path and not re.fullmatch(r"[A-Za-z0-9_.-]+", search_path):
+        raise ValueError("The search result path is field names and numbers "
+                         "separated by dots.")
+    search_url = url(form.get("ai.search_url"), "Web search address")
+    if search_url and not search_template:
+        raise ValueError("Give the web search request template, or leave the "
+                         "web search address empty.")
 
     # Every one of these is an address this server will send source code to,
     # which is exactly what the url checker is for.
@@ -211,6 +236,9 @@ def read_form(form, text, number, url, checked) -> dict:
         "ai.custom_template": template.replace("\r\n", "\n").strip(),
         "ai.custom_secret_header_name": header_name,
         "ai.custom_response_path": response_path,
+        "ai.search_url": search_url,
+        "ai.search_template": search_template,
+        "ai.search_response_path": search_path,
         "ai.max_tokens": number(form.get("ai.max_tokens") or 16000,
                                 "Answer length", 1000, 128000),
         "ai.timeout": number(form.get("ai.timeout") or 300, "Time limit", 30, 1800),
@@ -727,13 +755,238 @@ def _pluck(data, path: str):
     return None
 
 
+# --------------------------------------------------------------- web search
+
+SEARCH_EXAMPLE = '{"query": "{query}", "max_results": 8}'
+SEARCH_TEST_QUERY = "CISA Known Exploited Vulnerabilities catalog"
+MAX_SEARCH_QUERY = 400
+MAX_SEARCH_TEXT = 20_000
+MAX_SOURCES = 8
+_SOURCE = re.compile(r"https://[^\s<>\"'`()\[\]{}|\\^]+")
+
+
+def _search_body(template: str) -> str:
+    """The body of the search template: a curl --data-raw line or bare JSON."""
+    template = (template or "").strip()
+    match = _BODY.search(template)
+    if match:
+        return match.group(1).replace("'\\''", "'")
+    return template if template.startswith("{") else ""
+
+
+def _search_template_problem(template: str) -> str:
+    """Why a search template cannot be used.  Empty when it can, or is empty."""
+    if not template:
+        return ""
+    if len(template) > 20_000:
+        return "The web search template is too long."
+    body = _search_body(template)
+    if not body:
+        return ("The web search template is a JSON body, or a curl "
+                "--data-raw '...' line.")
+    if "{query}" not in body:
+        return "The web search template has no {query} for the search to go into."
+    try:
+        json.loads(body.replace("{query}", "x"))
+    except ValueError:
+        return ("The web search body is not JSON once {query} is filled in.  "
+                "Put {query} inside quotes.")
+    return ""
+
+
+def search_missing(cfg: dict) -> str:
+    """What is still needed before a web search can go.  Empty when nothing is."""
+    if (cfg.get("ai.provider") or "") != "custom":
+        return "Web search works with the custom provider only."
+    if not cfg.get("ai.search_url"):
+        return "No web search address is set on the AI page."
+    template = cfg.get("ai.search_template") or ""
+    if not template:
+        return "No web search request template is set on the AI page."
+    return _search_template_problem(template)
+
+
+def search_ready(cfg: dict) -> bool:
+    return not search_missing(cfg)
+
+
+def search_sources(text: str, limit: int = MAX_SOURCES) -> list:
+    """The distinct https links in search result text, first seen first."""
+    found = []
+    for match in _SOURCE.finditer(text or ""):
+        link = match.group(0).rstrip(".,;:!?*'\"")
+        if len(link) > 500 or not urlparse(link).hostname or link in found:
+            continue
+        found.append(link)
+        if len(found) >= limit:
+            break
+    return found
+
+
+def web_search(cfg: dict, query: str, *, timeout: float = 60.0,
+               purpose: str = "search", record: bool = True) -> dict:
+    """One search through the gateway.  -> {ok, text, count, safe, obfuscated,
+    error, duration_ms}
+
+    Only the result text and a few flags are kept.  The gateway's safety
+    debug fields can quote the sensitive part of a query, so they are dropped.
+    """
+    out = {"ok": False, "text": "", "count": 0, "safe": True,
+           "obfuscated": False, "error": "", "duration_ms": 0}
+    problem = search_missing(cfg)
+    query = " ".join(str(query or "").split())[:MAX_SEARCH_QUERY]
+    if problem or not query:
+        out["error"] = problem or "There is nothing to search for."
+        return out
+
+    template = cfg.get("ai.search_template") or ""
+    headers = _custom_headers(cfg)
+    # Template headers may add to the gateway's, never replace the stored secret.
+    secret = (cfg.get("ai.custom_secret_header_name") or "").strip().lower()
+    for name, value in parse_template(template)[0]:
+        if name.lower() != secret:
+            headers[name] = value
+    body = _search_body(template).replace(
+        "{query}", json.dumps(query, ensure_ascii=False)[1:-1])
+
+    started = time.monotonic()
+    reply = _post(cfg.get("ai.search_url"), headers, body, timeout,
+                  "The web search", guard=True)
+    out["duration_ms"] = int((time.monotonic() - started) * 1000)
+    data = reply.get("data") if reply["ok"] else None
+    if not reply["ok"]:
+        out["error"] = reply["error"]
+    elif not isinstance(data, dict):
+        out["error"] = "The web search answered, but not with a JSON object."
+    else:
+        path = cfg.get("ai.search_response_path") or ""
+        text = (_pluck(data, path) if path
+                else _pluck(data, "result_text") or _pluck(data, ""))
+        try:
+            count = max(0, int(data.get("result_count") or 0))
+        except (TypeError, ValueError):
+            count = 0
+        out.update(ok=True, text=str(text or "").strip()[:MAX_SEARCH_TEXT],
+                   count=count,
+                   safe=data.get("is_safe") is not False and not data.get("confidential"),
+                   obfuscated=bool(data.get("obfuscated")))
+    if record:
+        _record({"ok": out["ok"], "provider": "search", "model": "web search",
+                 "duration_ms": out["duration_ms"]}, purpose)
+    return out
+
+
+def test_search(cfg: dict) -> dict:
+    """One fixed, harmless search, to prove the wiring."""
+    return web_search(cfg, SEARCH_TEST_QUERY, timeout=60, purpose="test:search")
+
+
+# Cloud metadata addresses that are not in the link-local range.
+_METADATA = {"100.100.100.200", "fd00:ec2::254"}
+
+
+def _allowed_ip(text: str) -> bool:
+    """Private gateways are fine, as for the AI addresses; metadata and loopback are not."""
+    import ipaddress
+
+    try:
+        address = ipaddress.ip_address(text.split("%", 1)[0])
+    except ValueError:
+        return False
+    if address.version == 6 and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    return not (address.is_link_local or address.is_loopback or address.is_multicast
+                or address.is_unspecified or address.is_reserved
+                or str(address) in _METADATA)
+
+
+def _resolve(host: str, port: int) -> list:
+    import ipaddress
+    import socket
+
+    try:
+        return [str(ipaddress.ip_address(host))]
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        return []
+    return sorted({info[4][0] for info in infos}, key=lambda ip: (":" in ip, ip))
+
+
+def _guarded_transport():
+    """A transport that connects only to the address it just checked.
+
+    Checking a name and letting the client resolve it again leaves room for a
+    rebinding trick, so the check and the connection are one step.  TLS still
+    verifies the certificate against the host name in the URL.
+    """
+    try:
+        import httpcore
+    except ImportError:
+        return None
+
+    class _Checked(httpcore.SyncBackend):
+        def connect_tcp(self, host, port, timeout=None, local_address=None,
+                        socket_options=None):
+            ips = _resolve(host, port)
+            if not ips or not all(_allowed_ip(ip) for ip in ips):
+                raise httpcore.ConnectError("address not allowed")
+            last = None
+            for ip in ips:     # every one was checked; IPv4 first
+                try:
+                    return super().connect_tcp(ip, port, timeout=timeout,
+                                               local_address=local_address,
+                                               socket_options=socket_options)
+                except (httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
+                    last = exc
+            raise last
+
+    transport = httpx.HTTPTransport()
+    pool = getattr(transport, "_pool", None)
+    if pool is None or not hasattr(pool, "_network_backend"):
+        return None
+    pool._network_backend = _Checked()
+    return transport
+
+
+def _guard_kwargs(url: str) -> dict:
+    """Client arguments that hold a request to checked addresses.  Raises
+    ValueError when the address is not allowed or cannot be held."""
+    import os
+
+    parsed = urlparse(url or "")
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ValueError("the address is not https")
+    ips = _resolve(parsed.hostname, parsed.port or 443)
+    if not ips or not all(_allowed_ip(ip) for ip in ips):
+        raise ValueError("the address resolves somewhere not allowed")
+    # Through a proxy the proxy resolves the name, so the check above is what there is.
+    if any(os.environ.get(k) for k in ("https_proxy", "HTTPS_PROXY", "all_proxy",
+                                       "ALL_PROXY")):
+        return {}
+    transport = _guarded_transport()
+    if transport is None:
+        raise ValueError("this httpx cannot pin an address")
+    return {"transport": transport}
+
+
 # ------------------------------------------------------------------- shared
 
-def _post(url: str, headers: dict, body: str, timeout: float, who: str) -> dict:
-    """POST and read JSON back.  -> {ok, data} or {ok False, error}."""
+def _post(url: str, headers: dict, body: str, timeout: float, who: str,
+          guard: bool = False) -> dict:
+    """POST and read JSON back.  -> {ok, data} or {ok False, error}.
+
+    guard holds the connection to an address checked as it opens.
+    """
+    try:
+        extra = _guard_kwargs(url) if guard else {}
+    except ValueError as exc:
+        return {"ok": False, "error": f"{who} was not sent: {exc}."}
     try:
         with httpx.Client(timeout=httpx.Timeout(timeout, connect=10.0),
-                          follow_redirects=False) as client:
+                          follow_redirects=False, **extra) as client:
             response = client.post(url, headers=headers,
                                    content=body.encode("utf-8"))
     except httpx.TimeoutException:

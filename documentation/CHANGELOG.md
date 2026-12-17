@@ -4,6 +4,20 @@ Newest first.  Written for somebody deciding whether to upgrade, so every entry
 says what is different for a person using the product rather than which files
 moved.
 
+## 2026-12-17
+
+**Web search for tools that use the AI model.**  When the custom provider's
+gateway offers a web search endpoint, set its address, request body and result
+path on the AI page and press Test web search.  Then a tool calling
+POST /api/v1/ai/complete can send "web_search": true: the question is searched
+through the gateway first, and the model answers only from those results and
+cites their links.  The reply adds searched, sources and search_note.  A search
+that fails, finds nothing or that the gateway judges sensitive is never
+answered from memory; the reply says searched false.  Without web search set
+up, asking for it answers 409.  It uses the gateway headers already on the AI
+page, counts as two calls against the per minute limit, and shows on the AI
+usage page as its own line.
+
 ## 2026-12-04
 
 **Newer semgrep and pip in the image.**  semgrep moves from 1.175.0 to 1.188.0

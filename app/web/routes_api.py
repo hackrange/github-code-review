@@ -5532,6 +5532,45 @@ async def test_ai(request: Request, user: User = Depends(current_user)):
         f"{result['duration_ms'] / 1000:.1f}s: {result['text'][:80]}"))
 
 
+@router.post("/ai/search-test")
+async def test_ai_search(request: Request, user: User = Depends(current_user)):
+    """One fixed, harmless search through the gateway's search endpoint."""
+    await check_csrf(request)
+    rbac.require(user, "settings.write")
+
+    from urllib.parse import quote
+
+    from starlette.concurrency import run_in_threadpool
+
+    from app.core import ai
+
+    with session_scope() as db:
+        cfg = ai.config(db)
+
+    result = await run_in_threadpool(ai.test_search, cfg)
+    if not result["ok"]:
+        # The reason can quote the gateway's reply, so it stays in the log.
+        log.warning("web search test failed: %s",
+                       re.sub(r"[\x00-\x1f\x7f]", " ", result["error"])[:300])
+
+    with session_scope() as db:
+        record(db, "ai.search_tested", actor=user.username,
+               detail="ok" if result["ok"] else "failed",
+               outcome="ok" if result["ok"] else "error",
+               source_ip=client_ip(request))
+
+    if not result["ok"]:
+        return redirect("/ai?kind=error&msg=" + quote(
+            "The web search test did not work.  The log says why."))
+    if not result["text"]:
+        return redirect("/ai?kind=error&msg=" + quote(
+            "The web search answered with no results."))
+    count = result["count"] or len(ai.search_sources(result["text"]))
+    return redirect("/ai?msg=" + quote(
+        f"Searched, {count} result{'s' if count != 1 else ''} "
+        f"in {result['duration_ms'] / 1000:.1f}s."))
+
+
 def _ask_admin(user: User) -> None:
     """The question box is for administrators and nobody else.
 

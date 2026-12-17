@@ -434,7 +434,16 @@ def endpoints() -> list:
                            "409 when it does not, 429 over the per minute limit "
                            "set there, and 502 when the model did not answer.  "
                            "Every question is counted on the AI usage page under "
-                           "api:<purpose>.",
+                           "api:<purpose>.  With web_search true, the prompt is "
+                           "first searched through the web search endpoint set "
+                           "on the AI page and the model answers only from the "
+                           "results; the answer adds searched, sources (up to 8 "
+                           "https links from the results) and search_note.  A "
+                           "search that fails, finds nothing or is judged "
+                           "sensitive answers searched false with a fixed "
+                           "search_note and no model answer.  web_search true "
+                           "answers 409 when no web search is set up, and counts "
+                           "as two calls against the per minute limit.",
             "params": [],
             "body": [{"name": "prompt", "type": "string", "required": True,
                       "description": "The question, up to 400,000 characters."},
@@ -447,7 +456,10 @@ def endpoints() -> list:
                                      "Default 4000."},
                      {"name": "purpose", "type": "string", "required": False,
                       "description": "A short lowercase word saying what it is "
-                                     "for, kept with the usage."}],
+                                     "for, kept with the usage."},
+                     {"name": "web_search", "type": "boolean", "required": False,
+                      "description": "true to search the web first and answer "
+                                     "from the results.  Default false."}],
             "body_example": {"system": "Reply with JSON only.",
                              "prompt": "Summarize these alerts: ...",
                              "max_tokens": 1500, "purpose": "hunt"},

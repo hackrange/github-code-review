@@ -160,6 +160,30 @@
           <span class="mono">choices.0.message.content</span>.  Empty tries
           those and the other common shapes in turn.</span>
       </label>
+      <p class="faint small"><strong>Web search, optional.</strong>  If the
+        gateway offers a web search endpoint, set it here and API callers can
+        ask for answers grounded in search results with
+        <span class="mono">"web_search": true</span>.  It sends the same headers
+        as above.  Leave the address empty to keep it off.</p>
+      <label>Web search address
+        <input type="url" name="ai.search_url" value="{{ values['ai.search_url'] }}"
+               placeholder="https://ai.example.com/v1/search">
+      </label>
+      <label>Web search request
+        <textarea name="ai.search_template" rows="3" class="mono" spellcheck="false"
+                  placeholder="{{ search_example }}">{{ values['ai.search_template'] }}</textarea>
+        <span class="faint small">A JSON body, or a curl
+          <span class="mono">--data-raw '...'</span> line.
+          <span class="mono">{query}</span> is replaced with the search, escaped
+          to sit inside a JSON string, so keep it in quotes.</span>
+      </label>
+      <label>Where the results are
+        <input type="text" name="ai.search_response_path"
+               value="{{ values['ai.search_response_path'] }}" placeholder="result_text">
+        <span class="faint small">A dotted path to the result text in the
+          reply.  Empty tries <span class="mono">result_text</span> and the
+          common shapes.</span>
+      </label>
     </div>
   </div>
 
@@ -438,6 +462,12 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <button class="btn" type="submit">Send a test question</button>
     </form>
+    {% if values['ai.search_url'] %}
+    <form method="post" action="{{ base }}/ai/search-test" {# nosemgrep: django-no-csrf-token #}>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="btn" type="submit">Test web search</button>
+    </form>
+    {% endif %}
   </div>
 </div>
 {% endif %}
