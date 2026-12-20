@@ -2877,8 +2877,45 @@ def _documentation_demotion(path: str):
     }
 
 
+def _php_sql_traced(source: str, path: str, repo_root: str, span: tuple) -> dict:
+    """Follow a PHP SQL expression back to what it is built from, or {}."""
+    if not source or len(span) != 4 or not path.lower().endswith((".php", ".inc", ".phtml")):
+        return {}
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    try:
+        import php_trace
+    except ImportError:
+        return {}
+    line, col, last, last_col = span
+    lines = source.split("\n")
+    if not (1 <= line <= last <= len(lines)):
+        return {}
+    # Cut by line and column, keeping the line breaks: a comment ends at one.
+    if line == last:
+        text = lines[line - 1][col - 1:last_col - 1]
+    else:
+        text = "\n".join([lines[line - 1][col - 1:]] + lines[line:last - 1]
+                         + [lines[last - 1][:last_col - 1]])
+    tracer = _PHP_TRACERS.get(repo_root)
+    if tracer is None:
+        tracer = _PHP_TRACERS[repo_root] = php_trace.Tracer(repo_root)
+    full = os.path.join(repo_root, path) if repo_root else path
+    try:
+        return php_trace.trace(source, text, line, repo_root, full, tracer, col,
+                               (last, last_col))
+    except Exception:
+        # Anything the tracer cannot read stays in front of a person.
+        return {}
+
+
+_PHP_TRACERS: dict = {}
+
+
 def judge(rule: str, path: str, matched: str, source: str, line: int = 0,
-          muted: tuple = (), escapers=BASE_ESCAPERS, repo_root: str = "") -> tuple:
+          muted: tuple = (), escapers=BASE_ESCAPERS, repo_root: str = "",
+          span: tuple = ()) -> tuple:
     """-> (verdict, reason, which rule decided).  Conservative by construction."""
     if rule in muted:
         return (ADVISORY,
@@ -3260,6 +3297,14 @@ def judge(rule: str, path: str, matched: str, source: str, line: int = 0,
             return (NOT_APPLICABLE,
                     "every value spliced in is a number, cast or bounded where it is set",
                     "numeric-sql")
+        traced = _php_sql_traced(source or "", path, repo_root, span)
+        if traced.get("safe"):
+            return (NOT_APPLICABLE,
+                    "every part of the statement was followed back to fixed SQL, a "
+                    "number, or a value checked against a fixed list; the rest is "
+                    "bound separately",
+                    "traced-sql")
+        unsafe = [n for n in unsafe if n not in traced.get("traced", ())]
         if unsafe and len(unsafe) < len(names):
             return (REVIEW,
                     "%s traced to numbers or fixed SQL; %s could not be traced"
@@ -4479,9 +4524,12 @@ def triage(findings: list, repo_root: str, muted=()) -> list:
         check_id = str(finding.get("check_id") or "")
         rule = check_id.split(".")[-1]
         matched = _matched_text(source, finding)
+        begin, finish = finding.get("start", {}), finding.get("end", {})
         verdict, reason, decided_by = judge(
             rule, relative, matched, source,
-            finding.get("start", {}).get("line", 0), muted, escapers, repo_root)
+            begin.get("line", 0), muted, escapers, repo_root,
+            (begin.get("line", 0), begin.get("col", 1),
+             finish.get("line", 0), finish.get("col", 1)))
 
         # Before anything else: is this a file that runs at all.
         #
