@@ -554,7 +554,25 @@ def _carry_credential(finding, other) -> None:
         finding.state = FindingState.WAIVED
 
 
-def adopt_code_rows(session, finding, marker: str, row: dict, counts: dict):
+def _free_vuln_id(session, fingerprint: str, issued: set) -> str:
+    """The readable id for a new row, moved along if another row holds it.
+
+    A row keeps its id when it is renamed, so the id worked out from its old
+    fingerprint stays taken.  Asking for it again used to fail the whole scan.
+    """
+    for attempt in range(1, 50):
+        candidate = vuln_id_for(fingerprint if attempt == 1 else f"{fingerprint}#{attempt}")
+        if candidate in issued:
+            continue
+        taken = (session.query(Finding.id).filter(Finding.vuln_id == candidate).first())
+        if taken is None:
+            issued.add(candidate)
+            return candidate
+    return vuln_id_for(fingerprint)
+
+
+def adopt_code_rows(session, finding, marker: str, row: dict, counts: dict,
+                    still_code=frozenset()):
     """A credential semgrep used to file as code takes those rows over.
 
     semgrep's secret detectors were code findings, one per line, until they
@@ -588,6 +606,8 @@ def adopt_code_rows(session, finding, marker: str, row: dict, counts: dict):
     # intact, its code rows were closed as fixed with nothing done about the
     # key; taking them over reopens them as what they always were.  Open ones
     # are preferred, so a decision on a live row is the one carried.
+    # A row this same scan still reports as code is not left over from before.
+    olds = [old for old in olds if old.fingerprint not in still_code]
     olds.sort(key=lambda row: (row.state == FindingState.FIXED, row.line or 0, row.id))
     if not olds:
         return finding
@@ -1299,6 +1319,16 @@ def ingest_report(session, report_path: Path, scanned_repos: set = None,
         touched_repos.add(full_name)
         counts["repositories"] += 1
 
+    # What the code pass reports in this scan, known before the credentials
+    # are read so a takeover leaves those rows alone.
+    code_rows = document.get("code_findings") or []
+    number_occurrences(code_rows)
+    still_code = set()
+    for row in code_rows:
+        _strip_clone_paths(row)
+        still_code.add(fingerprint_for("code", row))
+    issued_ids: set = set()
+
     def upsert(kind_name: str, kind_enum, rows, fill) -> None:
         # Which identical match this is, before anything is looked up.  The
         # numbering is over the whole set for a repository, so it cannot be
@@ -1364,13 +1394,14 @@ def ingest_report(session, report_path: Path, scanned_repos: set = None,
 
             # A credential semgrep used to report as code.
             if kind_name == "credential" and row.get("code_rule"):
-                finding = adopt_code_rows(session, finding, marker, row, counts)
+                finding = adopt_code_rows(session, finding, marker, row, counts,
+                                          still_code)
 
             if finding is None:
                 stored = (credential_fingerprint_for_new(session, marker, full_name)
                           if kind_name == "credential" else marker)
                 finding = Finding(fingerprint=stored,
-                                  vuln_id=vuln_id_for(stored),
+                                  vuln_id=_free_vuln_id(session, stored, issued_ids),
                                   kind=kind_enum, repo_id=repo.id,
                                   first_found_at=seen_at)
                 if carried_from is not None:
