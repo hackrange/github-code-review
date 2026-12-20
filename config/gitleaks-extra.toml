@@ -150,6 +150,15 @@ keywords = ["password", "passwd", "pwd", "passphrase", "secret", "passcode"]
     '''^\s*[.+&,]\s|\s[.+&,]\s*$|#\{''',
   ]
 
+  # A choice between two strings is not an assignment:
+  #     t($isSecret ? 'admin.help_secret' : 'admin.help_' . $name)
+  # Only let go when the question mark opens the string ending in "secret".
+  [[rules.allowlists]]
+  regexTarget = "line"
+  regexes = [
+    '''(?i)\?\s*\\*["'][^"'\n]*(?:password|passwd|passcode|pwd|secret|passphrase|pass)\\*["']\s*:\s*\\*["']''',
+  ]
+
 # --- HTTP basic auth header ---------------------------------------------------
 [[rules]]
 id = "ghscan-http-basic-auth-header"

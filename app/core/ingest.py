@@ -2298,7 +2298,9 @@ def ingest_report(session, report_path: Path, scanned_repos: set = None,
 
     # Anything an exclusion covers gets flagged now, so it never reaches the
     # report files in the first place.
-    counts["excepted"] = apply_exceptions(session)
+    # Only this report's repositories: rule changes re-apply everywhere themselves.
+    counts["excepted"] = apply_exceptions(
+        session, repositories=set(scanned_repos or []) | touched_repos)
     counts["repositories"] = len(touched_repos)
     session.flush()
     # Anything an exception already covers is not news.  Filtered after
@@ -2382,7 +2384,7 @@ def ingest_report(session, report_path: Path, scanned_repos: set = None,
     return counts
 
 
-def apply_exceptions(session, findings=None) -> int:
+def apply_exceptions(session, findings=None, repositories=None) -> int:
     """Set the exception flag on anything an exclusion covers.
 
     The scanner filters what it can on its own, using the CSV we hand it, but
@@ -2403,8 +2405,18 @@ def apply_exceptions(session, findings=None) -> int:
         if rule.vuln_id:
             by_id.setdefault(rule.vuln_id.strip().upper(), rule)
 
-    rows = findings if findings is not None else (
-        session.query(Finding).filter(Finding.excepted.is_(False)).all())
+    if findings is not None:
+        rows = findings
+    elif repositories is not None:
+        names = sorted(repositories)
+        rows = []
+        for start in range(0, len(names), 500):
+            rows += (session.query(Finding)
+                     .filter(Finding.excepted.is_(False),
+                             Finding.repository.in_(names[start:start + 500]))
+                     .all())
+    else:
+        rows = session.query(Finding).filter(Finding.excepted.is_(False)).all()
 
     changed = 0
     for finding in rows:
