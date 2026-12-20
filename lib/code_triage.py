@@ -2411,6 +2411,28 @@ def _unescaped_values(expression: str, escapers=BASE_ESCAPERS) -> list:
 
 
 
+# An escaper kept in a variable:  $h = function ($v) { return htmlspecialchars($v); };
+CLOSURE = re.compile(r"^(?:static\s+)?(?:function\s*\([^)]*\)[^{]*\{(.*)|fn\s*\([^)]*\)[^=]*=>(.*))$", re.S)
+
+
+def _closure_escapes(source: str, variable: str, line: int, escapers=None) -> bool:
+    """The closure in this variable only ever returns an escaped value."""
+    built = _assignment_before(source, variable, line).strip()
+    shape = CLOSURE.match(built)
+    if not shape:
+        return False
+    if shape.group(2) is not None:
+        returns = [shape.group(2).rstrip("; ")]
+    else:
+        # Cut short before the closing brace means a return may be unseen.
+        if built.count("{") != built.count("}"):
+            return False
+        returns = re.findall(r"\breturn\s+([^;]+);", shape.group(1))
+    names = escapers or BASE_ESCAPERS
+    return bool(returns) and all(
+        _unescaped_values("echo " + value, names) == [] for value in returns)
+
+
 # A date built from a literal format cannot carry markup: every character in
 # the output came from the format string or from a number.  A format that is
 # itself a variable can, so the literal is the whole point.
@@ -2904,6 +2926,9 @@ def judge(rule: str, path: str, matched: str, source: str, line: int = 0,
         #
         # A lookup into an array written out in full returns one of the
         # literals in it, whatever the key happens to be.
+        for name in set(re.findall(r"(\$[A-Za-z_]\w*)\s*\(", text)):
+            if _closure_escapes(source or "", name, line, escapers):
+                text = re.sub(re.escape(name) + r"\s*\(", "htmlspecialchars(", text)
         maps = _literal_map_variables(source or "", text, line)
         looked_at = _drop_literal_subscripts(text, maps) if maps else text
         remaining = _unescaped_values(looked_at, escapers)

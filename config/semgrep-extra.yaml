@@ -89,13 +89,19 @@ rules:
     - pattern-inside: if (<... $RE.test($V) ...>) { ... }
     - pattern: $V
   pattern-sinks:
-  - pattern: $RES.redirect($X)
-  - pattern: $RES.redirect($CODE, $X)
-  - pattern: location.href = $X
-  - pattern: window.location.href = $X
-  - pattern: location.replace($X)
-  - pattern: location.assign($X)
-  - pattern: window.open($X, ...)
+  - patterns:
+    - pattern-either:
+      - pattern: $RES.redirect($X)
+      - pattern: $RES.redirect($CODE, $X)
+      - pattern: location.href = $X
+      - pattern: window.location.href = $X
+      - pattern: location.replace($X)
+      - pattern: location.assign($X)
+      - pattern: window.open($X, ...)
+    # A target that opens with a fixed ?, # or /path stays on this site.
+    - metavariable-regex:
+        metavariable: $X
+        regex: (?s)^(?!\s*['"`](?:[?#]|/[A-Za-z0-9_.-])).
 - id: gcr-open-redirect-python
   languages:
   - python
@@ -299,7 +305,9 @@ rules:
     category: security
     confidence: MEDIUM
   patterns:
-  - pattern-regex: (?i)\b(href|src)\s*=\s*["']\s*<\?(=|php\s+echo)\s*(e|h|esc|esc_html|escape|htmlspecialchars|htmlentities)\(\s*\$\w+\s*(\[|->)
+  # Not an image: no browser runs a javascript address as a picture.  Nor
+  # the script's own path, which the server sets and which starts with a slash.
+  - pattern-regex: (?i)(\bhref|<(?!img\b)\w+\b(?:[^>]|(?<=\?)>)*?\ssrc)\s*=\s*["']\s*<\?(=|php\s+echo)\s*(e|h|esc|esc_html|escape|htmlspecialchars|htmlentities)\(\s*(?!\$_SERVER\s*\[\s*['"](?:SCRIPT_NAME|PHP_SELF)['"])\$\w+\s*(\[|->)
 - id: gcr-strip-tags-allowlist
   languages:
   - php
