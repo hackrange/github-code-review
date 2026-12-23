@@ -57,8 +57,8 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-if [ -n "$ACTION" ] && [ "$ACTION" != "mode" ] && [ -z "$WHO" ]; then
-    fail "which account?  For example: ./auth-recovery.sh $1 admin"
+if [ -n "$ACTION" ] && [ "$ACTION" != "mode" ] && [ "$ACTION" != "cookies" ] && [ -z "$WHO" ]; then
+    fail "which account?  For example: ./auth-recovery.sh --unlock admin"
 fi
 
 command -v docker >/dev/null 2>&1 || fail "docker is not on the path, so this

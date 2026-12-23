@@ -98,10 +98,10 @@ def _caller():
 
 
 async def _body(request: Request) -> dict:
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Send a JSON body.")
+    from app.web.security import read_json
+
+    # Two fields of at most MAX_PROMPT_CHARS each, at up to six bytes a character.
+    body = await read_json(request, 8 * 1024 * 1024)
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="Send a JSON object.")
     extra = set(body) - {"prompt", "system", "max_tokens", "purpose", "web_search"}

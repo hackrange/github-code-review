@@ -96,6 +96,28 @@ def _cwes(tags) -> list:
     return sorted(set(out), key=lambda c: int(c.split("-")[1]))
 
 
+def _inside(repo_root: str, path) -> bool:
+    """Whether an alert's path is a real file of this checkout.
+
+    The path is whatever the uploaded results say.  One that climbs out, or a
+    link to somewhere else, would put another file's line on the finding.
+    """
+    path = str(path or "")
+    if not path or os.path.isabs(path) or ".." in path.replace("\\", "/").split("/"):
+        return False
+    root = os.path.realpath(repo_root)
+    full = os.path.realpath(os.path.join(root, path))
+    return full.startswith(root + os.sep)
+
+
+def _flow_inside(repo_root: str, flow):
+    """The flow with only the steps that are files of this checkout."""
+    if not isinstance(flow, dict) or not _inside(repo_root, flow.get("path")):
+        return None
+    steps = [s for s in flow.get("steps") or [] if _inside(repo_root, s.get("path"))]
+    return dict(flow, steps=steps)
+
+
 def convert(alerts: list, sarif_dir: str, repo_root: str, repository: str,
             branch: str, web: str, muted=(), link=None) -> list:
     link = link or {"blob": "blob", "line": "#L", "commit": "commit"}
@@ -113,13 +135,15 @@ def convert(alerts: list, sarif_dir: str, repo_root: str, repository: str,
         start = int(where.get("start_line") or 0)
         if not path or start <= 0 or (alert.get("state") or "open") != "open":
             continue
+        if not _inside(repo_root, path):
+            continue
         shaped.append({
             "check_id": str(rule.get("id") or "unknown"),
             "path": path,
             "start": {"line": start, "col": int(where.get("start_column") or 0)},
             "end": {"line": int(where.get("end_line") or start),
                     "col": int(where.get("end_column") or 0)},
-            "flow_source": sources.get((rule.get("id"), path, start)),
+            "flow_source": _flow_inside(repo_root, sources.get((rule.get("id"), path, start))),
             "_alert": alert,
         })
 

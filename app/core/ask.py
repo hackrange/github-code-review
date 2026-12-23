@@ -489,6 +489,19 @@ def check_sql(sql: str, limit: int, read: str = None) -> str:
     except SqlglotError as exc:
         raise Refused(f"{str(exc)[:200]}")
 
+    # Asked again scope by scope.  A name defined in one corner of the
+    # statement is still the real table everywhere else, so the list above,
+    # which goes by name alone, cannot be the last word.
+    from sqlglot.optimizer.scope import traverse_scope
+    try:
+        scopes = list(traverse_scope(tree))
+    except SqlglotError as exc:
+        raise Refused(f"{str(exc)[:200]}")
+    for scope in scopes:
+        for source in scope.sources.values():
+            if isinstance(source, exp.Table) and source.name.lower() not in SCHEMA:
+                raise Refused(f"table {source.name} is not on the list")
+
     # Columns: every one read straight from a table must be on the map.
     aliases: dict = {}
     for table in tree.find_all(exp.Table):

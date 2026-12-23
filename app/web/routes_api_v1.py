@@ -42,6 +42,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import VERSION
 from app.core.db import session_scope
+from app.web.security import read_json
 
 log = logging.getLogger("gcr.api")
 
@@ -53,6 +54,16 @@ MAX_FILES = 200
 MAX_FILE_BYTES = 1 * 1024 * 1024
 MAX_TOTAL_BYTES = 8 * 1024 * 1024
 REVIEW_TIMEOUT = 120
+# The request as it arrives.  JSON can spend six bytes on one character, so
+# this is well above anything MAX_TOTAL_BYTES would let through.
+MAX_REVIEW_BODY = 64 * 1024 * 1024
+# Every other body here is a few fields or a list of ids.
+MAX_JSON_BODY = 4 * 1024 * 1024
+# Reviews share the thread pool with every page, so only this many at once.
+REVIEWS_AT_ONCE = 8
+_reviewing = threading.BoundedSemaphore(REVIEWS_AT_ONCE)
+# A path that can never exist, so git finds no repository at all.
+NO_GIT_DIR = "/dev/null/no-git"
 
 GHSCAN = Path(__file__).resolve().parents[2] / "bin" / "ghscan"
 
@@ -122,6 +133,28 @@ def _iso(stamp: float) -> str:
         "%Y-%m-%dT%H:%M:%SZ")
 
 
+def _run_whole_group(argv: list, timeout: int, env: dict):
+    """subprocess.run, except a timeout stops the engines as well.
+
+    The scanner is a shell that starts other programs.  Killing only the shell
+    left those running after the caller had already been told it was over.
+    """
+    import signal
+
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, env=env, start_new_session=True)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        proc.communicate()
+        raise
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+
+
 def _safe_path(raw: str) -> str:
     """A path from a request, made safe to write under a directory we chose.
 
@@ -139,6 +172,11 @@ def _safe_path(raw: str) -> str:
         raise HTTPException(status_code=400, detail=f"Path may not climb out: {raw!r}")
     if len(parts) > 40:
         raise HTTPException(status_code=400, detail="That path is unreasonably deep.")
+    # An uploaded .git would be read by git as a repository, config and all.
+    if any(p.lower() == ".git" for p in parts):
+        raise HTTPException(status_code=400, detail=f"Path may not be inside .git: {raw!r}")
+    if any("\x00" in p or len(p.encode("utf-8", "replace")) > 255 for p in parts):
+        raise HTTPException(status_code=400, detail="That path cannot be written.")
     return "/".join(parts)
 
 
@@ -321,10 +359,7 @@ async def review(request: Request,
     is written to the database, so a review never becomes a finding somebody
     has to explain, and a client can call this on every save.
     """
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Send JSON.")
+    body = await read_json(request, MAX_REVIEW_BODY)
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="Send an object.")
 
@@ -341,6 +376,10 @@ async def review(request: Request,
     if any(part not in {"secrets", "code"} for part in only.split(",")):
         raise HTTPException(status_code=400, detail="only is secrets, code, or both.")
 
+    if not _reviewing.acquire(blocking=False):
+        raise HTTPException(status_code=429,
+                            detail="Too many reviews are running.  Try again shortly.",
+                            headers={"Retry-After": "5"})
     workdir = tempfile.mkdtemp(prefix="gcr-review-")
     try:
         total = 0
@@ -361,8 +400,12 @@ async def review(request: Request,
                 raise HTTPException(status_code=413,
                                     detail="That is more than this will look at at once.")
             target = Path(workdir) / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(raw)
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(raw)
+            except (OSError, ValueError):
+                raise HTTPException(status_code=400,
+                                    detail=f"{relative}: that path cannot be written.")
 
         # Run the scanner off the event loop.  It is a blocking subprocess, and
         # this is the one web worker: calling it inline would freeze every other
@@ -370,10 +413,13 @@ async def review(request: Request,
         # run_in_threadpool also bounds how many run at once to the thread pool.
         completed = await run_in_threadpool(
             functools.partial(
-                subprocess.run,
+                _run_whole_group,
                 [str(GHSCAN), "review", workdir, "--only", only, "--fail-on", "none"],
-                capture_output=True, text=True, timeout=REVIEW_TIMEOUT,
-                env={**os.environ, "GHSCAN_LOG_LEVEL": "warn"}))
+                timeout=REVIEW_TIMEOUT,
+                # The upload is never a repository.  Pointing git at nothing
+                # stops it reading a config planted among the files.
+                env={**os.environ, "GHSCAN_LOG_LEVEL": "warn",
+                     "GIT_DIR": NO_GIT_DIR}))
 
         if completed.returncode not in (0, 3) or not completed.stdout.strip():
             tail = (completed.stderr or "").strip().splitlines()[-3:]
@@ -389,6 +435,7 @@ async def review(request: Request,
         raise HTTPException(status_code=504,
                             detail="The review took too long and was stopped.")
     finally:
+        _reviewing.release()
         shutil.rmtree(workdir, ignore_errors=True)
 
     # The directory it ran in is ours, not the caller's, and saying where it
@@ -1197,10 +1244,7 @@ def _is_owner(me, waiver) -> bool:
 
 
 async def _json_object(request) -> dict:
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Send JSON.")
+    body = await read_json(request, MAX_JSON_BODY)
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="Send an object.")
     return body

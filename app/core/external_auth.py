@@ -368,8 +368,17 @@ def login(data: dict, allow_private: bool = False) -> dict:
         # Certificates are not checked by the client: a site's own self signed
         # one is common.  tls_trust has checked or pinned each host instead,
         # in session_for for the first and in go() for any other.
+        # Connected to the address that was checked, as every other fetch is,
+        # so a name cannot answer public for the check and private after it.
+        import os
+        env_proxy = any(os.environ.get(k) for k in
+                        ("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY",
+                         "all_proxy", "ALL_PROXY"))
+        pinned = (external_probe._pinned_transport()
+                  if not allow_private and not proxy and not env_proxy else None)
         with httpx.Client(verify=False, timeout=20, follow_redirects=False,  # noqa: S501
-                          proxy=proxy or None, trust_env=not proxy) as client:
+                          proxy=proxy or None, trust_env=not proxy,
+                          transport=pinned) as client:
             out.update(form_login(client, data, allow_private))
     except Exception as exc:  # noqa: BLE001 - a failed login is a result
         out["detail"] = f"the login failed: {type(exc).__name__}: {str(exc)[:120]}"

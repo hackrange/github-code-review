@@ -277,11 +277,18 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
-        if path.endswith(("/healthz", "/readyz")):
+        # The two probes exactly.  Matching on the ending let any route whose
+        # last part is free text through unlimited.
+        base = settings.base_path
+        if path in ("/healthz", "/readyz", f"{base}/healthz", f"{base}/readyz"):
             return await call_next(request)
 
         ip = client_ip(request)
-        is_auth_path = "/auth/" in path or path.endswith("/login")
+        # Changing a password checks the current one, so it is guessed at the
+        # same rate as signing in and no faster.
+        is_auth_path = ("/auth/" in path or path.endswith("/login")
+                        or (request.method == "POST"
+                            and path.endswith("/account/password")))
         # A plugin calls the API on every save, so counting it against the
         # same budget as somebody clicking around the pages would lock the
         # pages out.  Its own bucket, and a wider one.
@@ -388,6 +395,11 @@ def _load_user(request: Request, allow_half: bool = False):
         # banner both need to say it, and because writing is refused while it
         # is set.
         borrowed = None
+        if row.impersonating_id and not row.half_auth:
+            from app.core import rbac
+            if not rbac.can(user, "user.impersonate"):
+                # Demoted since they started.  The borrowed view ends here.
+                row.impersonating_id = None
         if row.impersonating_id and not row.half_auth:
             borrowed = (db.query(User)
                         .filter(User.id == row.impersonating_id).one_or_none())
@@ -652,3 +664,28 @@ def clean_int(value, what: str = "value", low: int = None, high: int = None):
     if high is not None and number > high:
         raise HTTPException(status_code=400, detail=f"{what} is too big.")
     return number
+
+
+async def read_json(request: Request, limit: int):
+    """A JSON body no larger than limit bytes.  -> the parsed value.
+
+    Refused on size before any of it is parsed, by the length the caller
+    declared and again by what actually arrives, so a huge body is never held
+    in memory whole.
+    """
+    import json as _json
+
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit:
+        raise HTTPException(status_code=413, detail="That body is too large.")
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            raise HTTPException(status_code=413, detail="That body is too large.")
+        chunks.append(chunk)
+    try:
+        return _json.loads(b"".join(chunks))
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(status_code=400, detail="Send JSON.")
+

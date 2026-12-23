@@ -60,7 +60,6 @@ def create_app() -> FastAPI:
     from app.web.security import (ImpersonationIsReadOnlyMiddleware,
                                   RateLimitMiddleware,
                                   SecurityHeadersMiddleware)
-    app.add_middleware(SecurityHeadersMiddleware)
     # Before the routes and after the rate limiter: a borrowed view may read
     # anything the borrowed account can read, and write nothing at all.
     app.add_middleware(ImpersonationIsReadOnlyMiddleware)
@@ -68,6 +67,9 @@ def create_app() -> FastAPI:
                        general=settings.rate_limit_general,
                        auth=settings.rate_limit_auth,
                        window=settings.rate_limit_window)
+    # Added last so it is outermost: a refusal from either of the two above
+    # carries the same headers as every other answer.
+    app.add_middleware(SecurityHeadersMiddleware)
 
     @app.on_event("startup")
     def _startup() -> None:

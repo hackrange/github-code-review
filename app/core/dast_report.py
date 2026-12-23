@@ -335,6 +335,9 @@ def build(db, asset, scan, user=None, organization: str = "") -> dict:
     from app.core import external_decisions
 
     view = external.scan_dict(scan, findings=True)
+    from app.core import rbac as _rbac
+    if user is not None and not _rbac.can(user, "external.manage"):
+        view["engines"] = external.engines_for_reader(view.get("engines"))
     # Decisions as they stand today.  A false positive is not in the report
     # at all; a changed severity is the severity.
     decided_all = external_decisions.apply(

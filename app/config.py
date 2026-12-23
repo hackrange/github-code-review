@@ -162,7 +162,10 @@ def _secret_key(data_dir: Path) -> str:
                 return value
         data_dir.mkdir(parents=True, exist_ok=True)
         value = secrets.token_urlsafe(48)
-        keyfile.write_text(value, encoding="utf-8")
+        # Made private before anything is written to it.
+        fd = os.open(str(keyfile), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(value)
         keyfile.chmod(0o600)
         return value
     except OSError:

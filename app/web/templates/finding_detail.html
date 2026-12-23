@@ -314,7 +314,7 @@
     {% for d in dast_confirmed %}
     <div class="small" style="margin-top:.3rem">
       <span class="badge {{ d.severity }}">{{ d.severity }}</span>
-      on <a href="{{ base }}/external/{{ d.asset_id }}/scans/{{ d.scan_id }}">{{ d.host }}</a>
+      on {% if d.shown %}<a href="{{ base }}/external/{{ d.asset_id }}/scans/{{ d.scan_id }}">{{ d.host }}</a>{% else %}{{ d.host }}{% endif %}
       {%- if d.title %} &mdash; {{ d.title }}{% endif %}
       {%- if d.likelihood_label %} <span class="faint">({{ d.likelihood_label }})</span>{% endif %}
       {%- if d.when %} <span class="faint">on {{ d.when | dt('%Y-%m-%d') }}</span>{% endif %}

@@ -303,6 +303,13 @@ def start() -> None:
         external.recover()
     except Exception:  # noqa: BLE001 - a missing table on first boot
         log.warning("could not tidy external scans cut short", exc_info=True)
+    # Callback hits are only read while their scan runs.  Old ones go hourly,
+    # which is also what keeps a public address from filling the table.
+    from app.core.dast_checks import callback as _oob
+
+    _scheduler.add_job(_oob.cleanup, IntervalTrigger(hours=1),
+                       id="oob-cleanup", replace_existing=True,
+                       misfire_grace_time=600, coalesce=True, max_instances=1)
     _scheduler.add_job(external.poll_remote, IntervalTrigger(minutes=3),
                        id="external-poll", replace_existing=True,
                        misfire_grace_time=120, coalesce=True, max_instances=1)

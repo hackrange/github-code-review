@@ -400,6 +400,16 @@ def cleanup_expired(session) -> int:
 # ---------------------------------------------------------------------------
 # The first admin
 # ---------------------------------------------------------------------------
+def _write_private(path, text: str) -> None:
+    """Write a file nobody else can read, from the first byte."""
+    import os
+
+    path.unlink(missing_ok=True)
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
 def ensure_bootstrap_admin(session) -> dict:
     """Make an admin on first boot, once.
 
@@ -434,15 +444,15 @@ def ensure_bootstrap_admin(session) -> dict:
     try:
         path = settings.data_dir / "first-admin.txt"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
+        _write_private(
+            path,
             "Git Code Review, first administrator\n"
             "\n"
             f"  username: admin\n"
             f"  password: {password}\n"
             "\n"
             "Change it at first sign in.  This file is removed automatically\n"
-            "once that account has a new password.\n",
-            encoding="utf-8")
+            "once that account has a new password.\n")
         path.chmod(0o600)
     except OSError as exc:
         log.warning("could not write the first admin file: %s", exc)

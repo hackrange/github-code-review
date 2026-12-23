@@ -18,9 +18,9 @@
       <tr><th>Signs in with</th><td>{{ user.source.value }}</td></tr>
       <tr><th>Two step</th><td>{% if user.totp_confirmed %}on{% else %}not set up{% endif %}</td></tr>
       <tr><th>What you can see</th><td>
-        {% if user.role.value in ['admin','reader'] %}every organization
-        {% elif user.scopes %}{% for s in user.scopes %}{{ s.organization }}{% if s.repository %}/{{ s.repository }}{% endif %}<br>{% endfor %}
-        {% else %}<span class="badge medium">nothing assigned yet</span>{% endif %}
+        {% if user.role.value == 'admin' %}every organization
+        {% elif user.groups %}what your groups cover: {% for g in user.groups %}{{ g.name }}{% if not loop.last %}, {% endif %}{% endfor %}
+        {% else %}what your sign in on the code host can reach{% endif %}
       </td></tr>
     </tbody></table>
   </div>

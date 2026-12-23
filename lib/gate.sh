@@ -62,6 +62,8 @@ gate_stage_commit() {
   local repo="$1" sha="$2" list="$3" dest="$4" f type
   while IFS= read -r -d '' f; do
     [[ -n "$f" ]] || continue
+    # A tree entry named .. would write outside the staging directory.
+    case "/$f/" in */../*|//*) continue ;; esac
     # A submodule is a commit id, not a file, and a symlink is a path.  Neither
     # has anything in it to review.
     type=$(git -C "$repo" cat-file -t "$sha:$f" 2>/dev/null) || continue
@@ -246,9 +248,11 @@ gate_run() {
   # either of them.
   local head_doc base_doc history='[]'
   head_doc=$(tmp_file gheaddoc); base_doc=$(tmp_file gbasedoc)
-  review_run "$head_dir" "" "$only" "$name" > "$head_doc"
+  # The staged files are a pull request's, and a tree can be laid out to look
+  # like a repository.  GIT_DIR points at nothing so git reads no config there.
+  GIT_DIR=/dev/null/no-git review_run "$head_dir" "" "$only" "$name" > "$head_doc"
   if [[ -s "$base_list" ]]; then
-    review_run "$base_dir" "" "$only" "$name" > "$base_doc"
+    GIT_DIR=/dev/null/no-git review_run "$base_dir" "" "$only" "$name" > "$base_doc"
   else
     review_document '[]' '[]' '[]' "$base_dir" "" > "$base_doc"
   fi

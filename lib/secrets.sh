@@ -471,7 +471,8 @@ _mule_key_location() {
   local dir="$1"; shift
   [[ -n "$dir" ]] && git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 \
     || return 0
-  local -a refs=("$@")
+  local -a refs=()
+  mapfile -t refs < <(plain_refs "$@")
   (( ${#refs[@]} == 0 )) && refs=(HEAD)
   (( ${#refs[@]} > 200 )) && refs=("${refs[@]:0:200}")
 

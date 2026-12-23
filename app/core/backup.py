@@ -252,6 +252,11 @@ def read(blob: bytes, password: str) -> dict:
                          f"and this reads {FORMAT!r}.")
 
     kdf = manifest.get("kdf") or {}
+    # Every backup this has ever written uses these.  Anything else is a file
+    # made to cost a great deal of memory before the password is even tried.
+    if (kdf.get("n"), kdf.get("r"), kdf.get("p"), kdf.get("length")) != (
+            KDF_N, KDF_R, KDF_P, KEY_BYTES):
+        raise ValueError("That backup's manifest is missing something.")
     try:
         key = Scrypt(salt=bytes.fromhex(kdf["salt"]), length=kdf["length"],
                      n=kdf["n"], r=kdf["r"], p=kdf["p"]).derive(

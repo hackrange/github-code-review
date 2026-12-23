@@ -80,10 +80,9 @@ async def gate_start(request: Request,
                      caller: Caller = Depends(caller_for("gate"))) -> JSONResponse:
     from app.core import gate
 
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Send JSON.")
+    from app.web.security import read_json
+
+    body = await read_json(request, 1024 * 1024)
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="Send an object.")
 

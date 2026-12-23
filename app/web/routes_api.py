@@ -1049,7 +1049,9 @@ async def delete_exclusions(request: Request, user: User = Depends(current_user)
 async def rebuild_reports(request: Request, user: User = Depends(current_user)):
     """Write both files again from what is in the database right now."""
     await check_csrf(request)
-    rbac.require(user, "findings.export")
+    # The whole estate's files, so the same permission the page that holds the
+    # button asks for.
+    rbac.require(user, "report.files")
 
     # Asked for, so it is done now and the count is the answer, but in a
     # worker thread: rebuilding every open finding on the event loop held up
@@ -1828,11 +1830,18 @@ async def scan_one_repository(repo_id: int, request: Request,
     # branch name rather than trusted, because it reaches a scanner config.
     wanted = clean_text((await request.form()).get("branch", ""), "Branch",
                         limit=255, required=False)
+    # The scanner matches this as a pattern, so a wildcard is every branch.
+    if wanted and (wanted.startswith("-") or re.search(r"[*?\[\]\\\s]", wanted)):
+        raise HTTPException(status_code=400, detail="That is not a branch name.")
     branches = [wanted] if wanted else None
 
     back = request.headers.get("referer") or "/repositories"
     if "://" in back:
         back = "/" + back.split("/", 3)[-1] if back.count("/") > 2 else "/repositories"
+    # Only ever a path here, whatever the header said.
+    if not back.startswith("/") or back.startswith("//") or "\\" in back \
+            or any(ord(c) < 32 or ord(c) == 127 for c in back):
+        back = "/repositories"
 
     # Two different refusals, and saying which is the whole value of saying
     # anything.  "That account is mid scan" is a wait of minutes and the
@@ -6368,7 +6377,10 @@ async def recheck_finding(finding_id: int, request: Request,
         if row is None:
             raise HTTPException(status_code=404, detail="No such finding.")
 
-    result = recheck_mod.recheck(finding_id, actor=user.username)
+    # A fetch and an engine run, so off the event loop: inline it held up
+    # every other request, sign in included, until it finished.
+    result = await run_in_threadpool(recheck_mod.recheck, finding_id,
+                                     actor=user.username)
 
     if not result.get("ok"):
         kind = "error"

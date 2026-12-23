@@ -59,6 +59,7 @@ _prime_live_heads() {
   local dir="$1" secrets_file="$2"; shift 2
   local branches=("$@")
   _LIVE_PRIMED=1
+  mapfile -t branches < <(plain_refs "${branches[@]}")
   (( ${#branches[@]} == 0 )) && return 0
   [[ -s "$secrets_file" ]] || return 0
   (( ${#branches[@]} > 200 )) && branches=("${branches[@]:0:200}")
@@ -154,6 +155,8 @@ _live_at_head() {
     return
   fi
 
+  mapfile -t branches < <(plain_refs "${branches[@]}")
+  (( ${#branches[@]} == 0 )) && { printf '[]'; return; }
   (( ${#branches[@]} > 200 )) && branches=("${branches[@]:0:200}")
   local hits
   hits=$(git -C "$dir" grep -l -F -e "$secret" "${branches[@]}" -- 2>/dev/null \

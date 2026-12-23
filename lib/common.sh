@@ -331,3 +331,11 @@ engine_versions() {
   done
   printf '%s' "$out"
 }
+
+# plain_refs <ref>... -> the refs git cannot mistake for an option
+# A branch can be named -Osomething, and git grep would run it as a pager.
+plain_refs() {
+  local r
+  for r in "$@"; do [[ "$r" == -* ]] || printf '%s\n' "$r"; done
+  return 0
+}

@@ -39,6 +39,10 @@ def valid_token(token: str) -> bool:
     return bool(_TOKEN.match(token or ""))
 
 
+# The most rows the table is allowed to hold between cleanups.
+MAX_ROWS = 20000
+
+
 def record(token: str, kind: str = "http", source_ip: str = "",
            detail: str = "") -> bool:
     """Write a hit for a real token.  -> whether it was ours and recorded.
@@ -54,6 +58,10 @@ def record(token: str, kind: str = "http", source_ip: str = "",
     with session_scope() as db:
         if db.query(DastOobHit).filter(DastOobHit.token == token).first():
             return True
+        # The address is public, so the table has a ceiling.  A real scan
+        # mints a handful of tokens; nothing honest comes near this.
+        if db.query(DastOobHit.id).count() >= MAX_ROWS:
+            return False
         db.add(DastOobHit(token=token, kind=(kind or "http")[:8],
                           source_ip=(source_ip or "")[:64], detail=(detail or "")[:300]))
     return True

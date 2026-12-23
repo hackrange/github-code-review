@@ -156,18 +156,24 @@ def revoke(rule, actor: str) -> bool:
     return True
 
 
-def to_csv(session, rules=None) -> str:
+def to_csv(session, rules=None, for_spreadsheet: bool = False) -> str:
     """The rules as the scanner's CSV.
 
     Same shape going out as coming in, so a set exported from one installation
     imports straight into another.  Pass rules to export a particular set,
     otherwise it is everything still in force.
     """
+    # A download gets opened in a spreadsheet, where a cell that starts with
+    # = is a formula.  The scanner's own copy stays exactly as written.
+    safe = (lambda cells: cells)
+    if for_spreadsheet:
+        from app.core.reports import _quote_formula
+        safe = (lambda cells: [_quote_formula(c) for c in cells])
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(COLUMNS)
     for rule in (active_rules(session) if rules is None else rules):
-        writer.writerow([
+        writer.writerow(safe([
             (rule.kind or "any"),
             (rule.organization or "*"),
             (rule.repository or "*"),
@@ -184,7 +190,7 @@ def to_csv(session, rules=None) -> str:
             # when it is imported into another.  The scanner ignores it: the
             # rule is filtered out before the file is written.
             (getattr(rule, "unless_sensitivity", "") or ""),
-        ])
+        ]))
     return buffer.getvalue()
 
 
@@ -407,6 +413,13 @@ def import_rows(session, text: str, actor: str, reason: str, ticket: str = "",
     return {**counts, "problems": problems}
 
 
+def _unquoted(text: str) -> str:
+    """A cell as it was before the download made it safe for a spreadsheet."""
+    if len(text) > 1 and text[0] == "'" and text[1] in "=+-@\t\r":
+        return text[1:]
+    return text
+
+
 def _import_rules(session, reader, actor: str, counts: dict,
                   problems: list) -> dict:
     """Our own exclusions CSV, coming back in.
@@ -424,7 +437,7 @@ def _import_rules(session, reader, actor: str, counts: dict,
             problems.append(f"stopped after {MAX_IMPORT_ROWS} rows")
             break
 
-        row = {(k or "").strip().lower(): (v or "").strip()
+        row = {(k or "").strip().lower(): _unquoted((v or "").strip())
                for k, v in raw.items()}
         kind = (row.get("type") or "any").lower()
         if kind not in KINDS:

@@ -136,6 +136,7 @@ code_pass_other_branches() {
   BRANCH_CODE_MANIFEST=$(tmp_file branch_code_manifest)
   local man='[]' rows also_json read_json="$CODE_BRANCHES_READ_JSON"
   for b in "${picked[@]}"; do
+    [[ "$b" == -* ]] && continue    # git would read it as an option
     git -C "$dir" checkout --quiet --force "$b" 2>/dev/null || {
       log_warn "[$repo] could not check out $b for code analysis"; continue; }
     rows=$(tmp_file "branch_code_rows")
@@ -732,6 +733,7 @@ scan_one_repo() {
       local b
       for b in "${branches[@]}"; do
         log_info "[$full_name] branch-head scan: $b"
+        [[ "$b" == -* ]] && { log_warn "[$full_name] skipping '$b', git would read it as an option"; continue; }
         if ! git -C "$clone_dir" checkout --quiet --force "$b" 2>/dev/null; then
           log_warn "[$full_name] cannot check out '$b', skipping"
           continue
@@ -1167,6 +1169,7 @@ scan_one_repo() {
       for b in "${branches[@]}"; do
         [[ "$b" == "$default_branch" ]] && continue
         scope_full_scan "$full_name" "$b" || continue
+        [[ "$b" == -* ]] && continue
         git -C "$clone_dir" checkout --quiet --force "$b" 2>/dev/null || continue
         bcdx=$(tmp_file cdx_branch)
         sbom_syft "$clone_dir" "$full_name" "$bcdx" "" || continue

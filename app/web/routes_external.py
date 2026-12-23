@@ -811,7 +811,10 @@ def detail_page(asset_id: int, request: Request, scans: int = 1,
             zone_name=str(external_schedule.zone()),
             picks_json=json.dumps(external.picks_of(db, asset)),
             environments=external.environments(db), statuses=external.STATUSES,
-            scan_views=[external.scan_dict(s) for s in page_scans],
+            scan_views=[external.scan_dict(s) if manage else
+                        dict(external.scan_dict(s), engines=external.engines_for_reader(
+                            external.scan_dict(s).get("engines")))
+                        for s in page_scans],
             risk_trends=external.risk_trends(db, asset.id),
             servers=db.query(DastServer).order_by(DastServer.name).all() if manage else [],
             ias=_ias_choices(db, asset) if manage else {"ready": False},
@@ -1490,6 +1493,8 @@ def scan_json(asset_id: int, scan_id: int, user: User = Depends(current_user)):
         asset = _seen(db, user, asset_id)
         scan = _scan(db, asset_id, scan_id)
         body = external.scan_dict(scan, findings=True)
+        if not rbac.can(user, "external.manage"):
+            body["engines"] = external.engines_for_reader(body.get("engines"))
         body["code_behind"] = external.code_behind(db, user, scan, asset)
         body["paths"] = external.paths_of(scan)
     return JSONResponse(body, headers={"Content-Disposition":
@@ -1507,6 +1512,8 @@ def scan_page(asset_id: int, scan_id: int, request: Request, sev: str = "",
         from app.core import external_decisions
 
         view = external.scan_dict(scan, findings=True)
+        if not rbac.can(user, "external.manage"):
+            view["engines"] = external.engines_for_reader(view.get("engines"))
         # Decisions made since the scan, applied as the page is drawn.
         view["findings"] = external_decisions.apply(view["findings"],
                                                     external_decisions.for_asset(db, asset.id),
@@ -1526,6 +1533,9 @@ def scan_page(asset_id: int, scan_id: int, request: Request, sev: str = "",
                 if not f.get("how_to_test"):
                     f["how_to_test"] = dast_sqli.how_to_test(f, "", why)
         data_profile = data_classification.profile_for_asset(db, asset)
+        if not rbac.can(user, "external.manage"):
+            # Which repositories it came from is for whoever may see them.
+            data_profile = dict(data_profile, basis="", from_repos=[])
         removed = external.removed_of(scan)
         if isinstance(view["ai"].get("summary"), dict):
             view["ai"]["summary"] = external.scrub_dast_review(view["ai"]["summary"], findings,

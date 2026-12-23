@@ -249,6 +249,32 @@ def _ask_available(user) -> bool:
     return ask_available(user)
 
 
+def _download_name(name: str) -> str:
+    """A file name fit for a header, whatever it was built from."""
+    return re.sub(r"[^A-Za-z0-9._@-]+", "-", str(name or ""))[:150] or "download"
+
+
+def _dast_confirmed_for(db, user, finding) -> list:
+    """Live confirmations of a finding, with the site named only to those who
+    may see that site.  Everybody else still gets the warning."""
+    from app.core import external as external_mod
+
+    found = external_mod.dast_confirmations_for(db, finding)
+    if not found:
+        return found
+    seen = set()
+    if _external_on(db):
+        seen = {a.id for a in rbac.visible_external_assets(db, user).all()}
+    out = []
+    for d in found:
+        if d.get("asset_id") in seen:
+            out.append(dict(d, shown=True))
+        else:
+            out.append({"severity": d.get("severity") or "", "when": d.get("when"),
+                        "host": "a running site", "shown": False})
+    return out
+
+
 def _external_on(db) -> bool:
     from app.core import external
 
@@ -898,8 +924,11 @@ def dashboard(request: Request, user: User = Depends(current_user)):
                                tally_model.repository)
                      .limit(8).all()]
 
-        runs = (db.query(ScanRun).order_by(ScanRun.started_at.desc())
-                .limit(5).all())
+        # Their own runs unless they may see everybody's, as on the scans page.
+        runs = db.query(ScanRun)
+        if not rbac.can(user, "scan.read.any"):
+            runs = runs.filter(ScanRun.triggered_by == user.username)
+        runs = runs.order_by(ScanRun.started_at.desc()).limit(5).all()
 
         context = _shared(db, user)
         context.update(active_page="dashboard", counts=counts, by_kind=by_kind,
@@ -1372,7 +1401,8 @@ def trends_report(request: Request, user: User = Depends(current_user)):
              getattr(user, "username", "?"))
     return Response(
         content=pdf, media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="%s"' % name})
+        headers={"Content-Disposition":
+                 'attachment; filename="%s"' % _download_name(name)})
 
 
 @router.get("/findings")
@@ -1924,7 +1954,7 @@ def finding_detail(finding_id: int, request: Request, msg: str = "",
 
         context = _shared(db, user)
         context.update(active_page="findings", f=row, waiver=waiver,
-                       dast_confirmed=external_mod.dast_confirmations_for(db, row),
+                       dast_confirmed=_dast_confirmed_for(db, user, row),
                        exclusions_here=exclusions_here,
                        can_revoke=rbac.can(user, "waiver.revoke"),
                        host_name=host_name,
@@ -2924,7 +2954,8 @@ def repository_diagram_pdf(repo_id: int, request: Request,
     pdf = HTML(string=html, base_url=str(request.base_url),
                url_fetcher=report_url_fetcher("")).write_pdf()
     return Response(content=pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": 'attachment; filename="%s"' % name})
+                    headers={"Content-Disposition":
+                 'attachment; filename="%s"' % _download_name(name)})
 
 
 @router.get("/findings/{finding_id}/assessment.pdf")
@@ -2981,7 +3012,8 @@ def finding_assessment_pdf(finding_id: int, request: Request,
     log.info("security report on %s downloaded by %s", row.repository,
              getattr(user, "username", "?"))
     return Response(content=pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": 'attachment; filename="%s"' % name})
+                    headers={"Content-Disposition":
+                 'attachment; filename="%s"' % _download_name(name)})
 
 
 @router.get("/findings/{finding_id}/assessment.docx")
@@ -3025,7 +3057,8 @@ def finding_assessment_docx(finding_id: int, request: Request,
     return Response(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers={"Content-Disposition": 'attachment; filename="%s"' % name})
+        headers={"Content-Disposition":
+                 'attachment; filename="%s"' % _download_name(name)})
 
 
 def _default_branch(db, repository: str) -> str:
@@ -3196,7 +3229,8 @@ def _confirm_scope(request: Request, user: User, params):
     patterns = clean_text(params.get("patterns", ""), "Branches", limit=4000,
                           required=False)
     back = (params.get("back", "") or "/repositories").strip()
-    if not back.startswith("/") or back.startswith("//"):
+    if not back.startswith("/") or back.startswith("//") or "\\" in back \
+            or any(ord(c) < 32 or ord(c) == 127 for c in back):
         back = "/repositories"
     if not wanted:
         raise HTTPException(status_code=400,
@@ -3471,7 +3505,7 @@ def export_tagging(request: Request, user: User = Depends(current_user)):
     name = f"tagging-{organization or 'all'}-{stamp}.csv"
     return Response(
         content=body, media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+        headers={"Content-Disposition": f'attachment; filename="{_download_name(name)}"'})
 
 
 @router.get("/exclusions/export")
@@ -3514,7 +3548,7 @@ def export_exclusions(request: Request, user: User = Depends(current_user)):
                 "exclusions": exclusions_store.as_dicts(db, rules=rows),
             }, indent=2) + "\n"
         else:
-            body = exclusions_store.to_csv(db, rules=rows)
+            body = exclusions_store.to_csv(db, rules=rows, for_spreadsheet=True)
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
     media = "application/json" if wants == "json" else "text/csv"
@@ -4672,7 +4706,7 @@ def blast_radius_export(organization: str, request: Request,
              "rows": len(rows), "access": rows}, indent=2)
         return Response(content=body, media_type="application/json",
                         headers={"Content-Disposition":
-                                 f'attachment; filename="{name}"'})
+                                 f'attachment; filename="{_download_name(name)}"'})
 
     import csv as csv_module
     import io as io_module
@@ -4687,7 +4721,7 @@ def blast_radius_export(organization: str, request: Request,
         writer.writerows(spreadsheet_row(row) for row in rows)
     return Response(content=buffer.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition":
-                             f'attachment; filename="{name}"'})
+                             f'attachment; filename="{_download_name(name)}"'})
 
 
 def _committer_filters(db, request: Request) -> tuple:

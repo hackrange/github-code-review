@@ -84,6 +84,11 @@ async def login_submit(request: Request,
         return page(request, "login.html", stage="password", auth=live.auth_config(),
                     error="Local sign in is turned off here.")
 
+    # Nobody's password is this long, and hashing one costs real memory.
+    # Emptied, so it fails the same way any wrong password does.
+    if len(password) > 1024 or len(username) > 255:
+        password = ""
+
     with session_scope() as db:
         result = auth_service.authenticate_local(db, username, password, ip)
         if not result.ok:

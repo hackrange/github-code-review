@@ -2001,6 +2001,27 @@ def _auth_view(asset) -> dict:
     return external_auth.describe(asset) or None
 
 
+# Engine rows that name repositories, other sites or the proxy.  Somebody who
+# only has the site through a group sees that these ran, and no more.
+_READER_PLAIN = {"whitebox": "The code linked to this site was read.",
+                 "client-calls": "The calls this site's pages make were read."}
+
+
+def engines_for_reader(engines: list) -> list:
+    """Engine rows for somebody who may look at the site but not manage it."""
+    out = []
+    for row in engines or []:
+        tool = (row or {}).get("tool")
+        if tool == "proxy":
+            continue
+        if tool in _READER_PLAIN:
+            row = {k: row.get(k) for k in ("tool", "name", "status", "seconds")
+                   if k in row}
+            row["detail"] = _READER_PLAIN[tool]
+        out.append(row)
+    return out
+
+
 def scan_dict(scan: ExternalDastScan, findings: bool = False) -> dict:
     out = {"id": scan.id, "asset_id": scan.asset_id, "server": scan.server_name,
            "source": scan.source, "provider": scan.provider or "",
@@ -3015,7 +3036,7 @@ def _builtin_run(scan_id, host, asset_id, profile, opts, auth, proxy) -> None:
         engines.append({"tool": "proxy", "name": "Proxy", "status": "ok", "seconds": 0,
                         "detail": f"pages, the screenshot, sign in and engines went through "
                                   f"{proxy_shown_url(proxy)}; DNS, ports and TLS were read directly"})
-    _update(scan_id, engines=json.dumps(engines))
+    _update(scan_id, engines=json.dumps(external_auth.redact(engines, secrets)))
     if url and plan:
         workdir = app_settings.work_dir / "dast" / str(scan_id)
         workdir.mkdir(parents=True, exist_ok=True)
@@ -3025,7 +3046,7 @@ def _builtin_run(scan_id, host, asset_id, profile, opts, auth, proxy) -> None:
             engines.append({"tool": "scan-proxy", "name": "Scan proxy", "status": "ok",
                             "seconds": 0, "detail": "the engines run through a local proxy "
                             "that signs each request in and refuses any host out of scope"})
-            _update(scan_id, engines=json.dumps(engines))
+            _update(scan_id, engines=json.dumps(external_auth.redact(engines, secrets)))
         engine_proxy = scan_proxy.url if scan_proxy else proxy
         try:
             # Links on the front page, then the routes from the code, then
@@ -3072,7 +3093,7 @@ def _builtin_run(scan_id, host, asset_id, profile, opts, auth, proxy) -> None:
                 if seen[tool]:
                     result["reached"] = len(seen[tool])
                 engines.append(result)
-                _update(scan_id, engines=json.dumps(engines))
+                _update(scan_id, engines=json.dumps(external_auth.redact(engines, secrets)))
         finally:
             if scan_proxy:
                 for e in engines:
@@ -3084,7 +3105,7 @@ def _builtin_run(scan_id, host, asset_id, profile, opts, auth, proxy) -> None:
                                        f"{'s' if proxy_total != 1 else ''} to the target "
                                        "(the attacks the tools sent)")
                         break
-                _update(scan_id, engines=json.dumps(engines))
+                _update(scan_id, engines=json.dumps(external_auth.redact(engines, secrets)))
                 scan_proxy.stop()
             shutil.rmtree(workdir, ignore_errors=True)
     # The headless DOM scan: load the page in a real browser, run its scripts,
@@ -3097,7 +3118,7 @@ def _builtin_run(scan_id, host, asset_id, profile, opts, auth, proxy) -> None:
         dom_findings, dom_row = _browser_dom(scan_id, url, opts, proxy, asset_id)
         findings += dom_findings
         engines.append(dom_row)
-        _update(scan_id, engines=json.dumps(engines))
+        _update(scan_id, engines=json.dumps(external_auth.redact(engines, secrets)))
     # Sample links: pages a link alone opens, loaded with no sign in, and
     # what their own requests hand over read for other people's data.
     if url and profile in ("thorough", "premium") and external_probe.playwright_python() \
@@ -3107,7 +3128,7 @@ def _builtin_run(scan_id, host, asset_id, profile, opts, auth, proxy) -> None:
             findings += link_findings
             secrets = list(secrets) + link_keys
             engines.append(link_row)
-            _update(scan_id, engines=json.dumps(engines))
+            _update(scan_id, engines=json.dumps(external_auth.redact(engines, secrets)))
     # The premium curated rules: the enhanced, high fidelity checks.  They run
     # last, only on premium, and only against the company's own domains.  With
     # no rules enabled (the default) this does nothing.
@@ -3118,7 +3139,7 @@ def _builtin_run(scan_id, host, asset_id, profile, opts, auth, proxy) -> None:
                                                          session, opts, rulesets)
             findings += rule_findings
             engines.append(rule_row)
-            _update(scan_id, engines=json.dumps(engines))
+            _update(scan_id, engines=json.dumps(external_auth.redact(engines, secrets)))
     # Nothing an engine echoed back of the sign in is kept.
     findings = external_auth.redact(findings, secrets)
     engines = external_auth.redact(engines, secrets)

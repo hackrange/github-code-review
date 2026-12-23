@@ -998,7 +998,8 @@ def _proxy_flags() -> list:
     return flags
 
 
-def take_screenshot(browser: str, urls: list, out_path: Path) -> tuple:
+def take_screenshot(browser: str, urls: list, out_path: Path,
+                    allow_private: bool = True) -> tuple:
     """-> (status, detail).  ok, blank, or blocked when no image came back.
 
     Two tries per address, the second with twice the time, because under load
@@ -1009,6 +1010,15 @@ def take_screenshot(browser: str, urls: list, out_path: Path) -> tuple:
     result, detail = "blocked", "no address to capture"
     scratch = Path(tempfile.mkdtemp(prefix="gcr-shot-"))
     headless = [] if "headless" in Path(browser).name else ["--headless=new"]
+    # The same public-only proxy the other capture goes through, so a page
+    # that sends this browser to an internal address gets nowhere.
+    guard = None
+    through = _proxy_flags()
+    if not allow_private and not through:
+        from app.core import dast_proxy
+        guard = dast_proxy.start_public_only(scratch)
+        if guard:
+            through = [f"--proxy-server={guard.url}", "--proxy-bypass-list=<-loopback>"]
     try:
         for url in urls[:2]:
             for attempt in (1, 2):
@@ -1018,7 +1028,7 @@ def take_screenshot(browser: str, urls: list, out_path: Path) -> tuple:
                 with SHOT_GATE:
                     try:
                         proc = subprocess.run(
-                            [browser, *headless, *_proxy_flags(),
+                            [browser, *headless, *through,
                              "--disable-gpu", "--no-sandbox", "--hide-scrollbars",
                              "--disable-dev-shm-usage", "--ignore-certificate-errors",
                              "--no-first-run", "--no-default-browser-check",
@@ -1057,6 +1067,8 @@ def take_screenshot(browser: str, urls: list, out_path: Path) -> tuple:
                 shutil.move(str(tmp), str(out_path))
                 return "ok", f"{size} bytes from {url}"
     finally:
+        if guard:
+            guard.stop()
         shutil.rmtree(scratch, ignore_errors=True)
     return result, detail
 
@@ -1317,7 +1329,7 @@ def probe(host: str, shot_path: Path = None, screenshots: bool = True,
             rec["shot"], rec["shot_detail"] = seen["status"], seen["detail"]
         elif browser:
             rec["shot"], rec["shot_detail"] = take_screenshot(
-                browser, screenshot_urls(host, rec), shot_path)
+                browser, screenshot_urls(host, rec), shot_path, allow_private)
         else:
             rec["shot"], rec["shot_detail"] = ("blank" if seen["status"] == "blank" else "nobrowser",
                                                seen["detail"])
